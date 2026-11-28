@@ -16,3 +16,4 @@
 {"v":1,"at":"2026-11-28T15:51:29Z","ticket":"34","event":"step","step":"verify","status":"ran","result":"pass","patch_id":"c57dc244663729877f1844074c8894af07dd3378","detail":"exit 0","duration_ms":441}
 {"v":1,"at":"2026-11-28T15:51:30Z","ticket":"34","event":"step","step":"checks","status":"ran","result":"pass","patch_id":"c57dc244663729877f1844074c8894af07dd3378","detail":"uv run pytest -q tests/test_imports.py","duration_ms":257}
 {"v":1,"at":"2026-11-28T15:51:30Z","ticket":"34","event":"step","step":"sensors","status":"ran","result":"fail","patch_id":"c57dc244663729877f1844074c8894af07dd3378","detail":"1 violations: python-lint","duration_ms":180,"signature":"sensors:d43867424847","gh_calls":2}
+{"v":1,"at":"2026-11-28T15:51:38Z","ticket":"34","event":"worked","code":"STEP_FAILED","model":"claude-sonnet-5-5","effort":"high","end":"error","minutes":0.0,"resumed":false,"counts":{"failed":0,"not_found":0,"denied":0,"reread":0},"gh_calls":3}
