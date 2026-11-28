@@ -20,3 +20,4 @@
 {"v":1,"at":"2026-11-28T12:42:01Z","ticket":"30","event":"shipped","patch_id":"564dffe110e9554d6634fd667c3f6ac1bbb26521","head":"e305b0a4434f","tier":"PERSON","size":11,"gh_calls":2}
 {"v":1,"at":"2026-11-28T12:42:03Z","ticket":"30","event":"step","step":"review","status":"ran","result":"pass","patch_id":"564dffe110e9554d6634fd667c3f6ac1bbb26521","detail":"run 1: 0 blocking, 0 findings","duration_ms":23,"cost_usd":0.01,"gh_calls":2}
 {"v":1,"at":"2026-11-28T12:42:06Z","ticket":"30","event":"step","step":"security","status":"ran","result":"pass","patch_id":"564dffe110e9554d6634fd667c3f6ac1bbb26521","detail":"run 2: 0 blocking, 0 findings","duration_ms":21,"cost_usd":0.01,"gh_calls":2}
+{"v":1,"at":"2026-11-28T12:43:02Z","ticket":"30","event":"continued","via":"label","wait":"MERGE_BY_PERSON","gh_calls":32}
