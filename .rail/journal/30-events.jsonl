@@ -4,3 +4,4 @@
 {"v":1,"at":"2026-11-28T12:41:46Z","ticket":"30","event":"step","step":"setup:root","status":"ran","result":"pass","detail":"exit 0","duration_ms":677}
 {"v":1,"at":"2026-11-28T12:41:47Z","ticket":"30","event":"step","step":"setup:tools/report","status":"ran","result":"pass","detail":"exit 0","duration_ms":62}
 {"v":1,"at":"2026-11-28T12:41:48Z","ticket":"30","event":"base_checks","base":"b2c5fc1b3116","checks":[{"command":"test -f .github/workflows/push.yml","result":"red"}]}
+{"v":1,"at":"2026-11-28T12:41:53Z","ticket":"30","event":"guided","situation":"start","path":".rail/engine/guides/build.md","gh_calls":3}
