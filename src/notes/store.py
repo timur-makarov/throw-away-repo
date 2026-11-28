@@ -20,6 +20,7 @@ class Store:
         )
 
     def add(self, title: str) -> Note:
+        title = title.strip()
         if not title:
             raise ValueError("a note needs a title")
         with self.db:
