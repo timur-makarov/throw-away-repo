@@ -1,0 +1,13 @@
+[project]
+name = "notes-report"
+version = "0.1.0"
+description = "A count of the notes in a store, done and open."
+requires-python = ">=3.11"
+dependencies = ["notes"]
+
+[tool.uv.sources]
+notes = { workspace = true }
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "../../src"]
+testpaths = ["tests"]

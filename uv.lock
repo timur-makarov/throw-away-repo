@@ -2,7 +2,24 @@ version = 1
 revision = 3
 requires-python = ">=3.11"
 
+[manifest]
+members = [
+    "notes",
+    "notes-report",
+]
+
 [[package]]
 name = "notes"
 version = "0.1.0"
-source = { virtual = "." }
+source = { editable = "." }
+
+[[package]]
+name = "notes-report"
+version = "0.1.0"
+source = { virtual = "tools/report" }
+dependencies = [
+    { name = "notes" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "notes", editable = "." }]
