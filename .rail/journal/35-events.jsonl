@@ -37,3 +37,4 @@
 {"v":1,"at":"2026-11-28T23:26:06Z","ticket":"35","event":"step","step":"product","status":"ran","result":"pass","patch_id":"32ea6f43d69fdffcc418e79cff0b6b0dc633eb3f","duration_ms":1108}
 {"v":1,"at":"2026-11-28T23:26:06Z","ticket":"35","event":"step","step":"product:api","status":"ran","result":"pass","patch_id":"32ea6f43d69fdffcc418e79cff0b6b0dc633eb3f","detail":"1 evidence file","duration_ms":281}
 {"v":1,"at":"2026-11-28T23:26:07Z","ticket":"35","event":"shipped","patch_id":"32ea6f43d69fdffcc418e79cff0b6b0dc633eb3f","head":"1a12cbd34117","tier":"AUTO","size":13,"gh_calls":14}
+{"v":1,"at":"2026-11-28T23:26:21Z","ticket":"35","event":"continued","via":"accept","wait":"STUCK_REVIEW","gh_calls":9}
