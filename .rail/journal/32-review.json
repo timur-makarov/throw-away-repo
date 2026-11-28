@@ -1,0 +1,18 @@
+{
+  "schema": "review/v1",
+  "ticket": "32",
+  "runs": [
+    {
+      "run": 1,
+      "role": "review",
+      "patch_id": "45da33d9d96bc59a00461235326b7b3757189e7c",
+      "head": "25f8291aa378",
+      "tier": "AUTO",
+      "at": "2026-11-28T12:46:55Z",
+      "model": "claude-opus-5-5",
+      "cost_usd": 0.01,
+      "summary": "Clean.",
+      "findings": []
+    }
+  ]
+}

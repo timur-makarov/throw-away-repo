@@ -1,0 +1,21 @@
+{"v":1,"at":"2026-11-28T12:46:30Z","ticket":"32","event":"requested","via":"add","channel":"session","grilled":false,"assumed":0}
+{"v":1,"at":"2026-11-28T12:46:30Z","ticket":"32","event":"accepted","by":"engine","via":"lint","tier":"AUTO","contract":"f69faa61b9ac","done":"3748b2d7a1f6","scope_paths":["ARCHITECTURE.md","infra/**"],"kinds":[]}
+{"v":1,"at":"2026-11-28T12:46:36Z","ticket":"32","event":"claimed","session":"session-a","takeover":false,"gh_calls":39}
+{"v":1,"at":"2026-11-28T12:46:38Z","ticket":"32","event":"step","step":"setup:root","status":"ran","result":"pass","detail":"exit 0","duration_ms":785}
+{"v":1,"at":"2026-11-28T12:46:38Z","ticket":"32","event":"step","step":"setup:tools/report","status":"ran","result":"pass","detail":"exit 0","duration_ms":72}
+{"v":1,"at":"2026-11-28T12:46:40Z","ticket":"32","event":"base_checks","base":"a26b75d7a5bf","checks":[{"command":"test -f infra/main.tf","result":"red"}]}
+{"v":1,"at":"2026-11-28T12:46:44Z","ticket":"32","event":"guided","situation":"start","path":".rail/engine/guides/build.md","gh_calls":3}
+{"v":1,"at":"2026-11-28T12:46:48Z","ticket":"32","event":"step","step":"ticket-lint","status":"ran","result":"pass","patch_id":"45da33d9d96bc59a00461235326b7b3757189e7c"}
+{"v":1,"at":"2026-11-28T12:46:48Z","ticket":"32","event":"step","step":"assumptions","status":"ran","result":"pass","patch_id":"45da33d9d96bc59a00461235326b7b3757189e7c"}
+{"v":1,"at":"2026-11-28T12:46:48Z","ticket":"32","event":"step","step":"scope","status":"ran","result":"pass","patch_id":"45da33d9d96bc59a00461235326b7b3757189e7c"}
+{"v":1,"at":"2026-11-28T12:46:48Z","ticket":"32","event":"step","step":"rules","status":"ran","result":"pass","patch_id":"45da33d9d96bc59a00461235326b7b3757189e7c"}
+{"v":1,"at":"2026-11-28T12:46:48Z","ticket":"32","event":"step","step":"size","status":"ran","result":"pass","patch_id":"45da33d9d96bc59a00461235326b7b3757189e7c","detail":"size 4/600"}
+{"v":1,"at":"2026-11-28T12:46:48Z","ticket":"32","event":"step","step":"doc-lint","status":"ran","result":"pass","patch_id":"45da33d9d96bc59a00461235326b7b3757189e7c"}
+{"v":1,"at":"2026-11-28T12:46:50Z","ticket":"32","event":"step","step":"verify:root","status":"ran","result":"pass","patch_id":"45da33d9d96bc59a00461235326b7b3757189e7c","detail":"exit 0","duration_ms":2926}
+{"v":1,"at":"2026-11-28T12:46:51Z","ticket":"32","event":"step","step":"verify:tools/report","status":"ran","result":"pass","patch_id":"45da33d9d96bc59a00461235326b7b3757189e7c","detail":"exit 0","duration_ms":747}
+{"v":1,"at":"2026-11-28T12:46:52Z","ticket":"32","event":"step","step":"verify","status":"ran","result":"pass","patch_id":"45da33d9d96bc59a00461235326b7b3757189e7c","detail":"exit 0","duration_ms":415}
+{"v":1,"at":"2026-11-28T12:46:52Z","ticket":"32","event":"step","step":"checks","status":"ran","result":"pass","patch_id":"45da33d9d96bc59a00461235326b7b3757189e7c","detail":"test -f infra/main.tf","duration_ms":1}
+{"v":1,"at":"2026-11-28T12:46:52Z","ticket":"32","event":"step","step":"product","status":"ran","result":"pass","patch_id":"45da33d9d96bc59a00461235326b7b3757189e7c","duration_ms":180}
+{"v":1,"at":"2026-11-28T12:46:52Z","ticket":"32","event":"step","step":"product:api","status":"ran","result":"pass","patch_id":"45da33d9d96bc59a00461235326b7b3757189e7c","detail":"1 evidence file","duration_ms":68}
+{"v":1,"at":"2026-11-28T12:46:52Z","ticket":"32","event":"shipped","patch_id":"45da33d9d96bc59a00461235326b7b3757189e7c","head":"977f8b9b035d","tier":"AUTO","size":4,"gh_calls":2}
+{"v":1,"at":"2026-11-28T12:46:55Z","ticket":"32","event":"step","step":"review","status":"ran","result":"pass","patch_id":"45da33d9d96bc59a00461235326b7b3757189e7c","detail":"run 1: 0 blocking, 0 findings","duration_ms":19,"cost_usd":0.01,"gh_calls":2}
