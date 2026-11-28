@@ -2,3 +2,4 @@
 {"v":1,"at":"2026-11-28T12:44:24Z","ticket":"31","event":"accepted","by":"engine","via":"lint","tier":"AUTO","contract":"b680e4e59646","done":"86abc85b9ec9","scope_paths":["FINISHED.md","FINISHING.md"],"kinds":[]}
 {"v":1,"at":"2026-11-28T12:44:29Z","ticket":"31","event":"claimed","session":"session-a","takeover":false,"gh_calls":25}
 {"v":1,"at":"2026-11-28T12:44:30Z","ticket":"31","event":"base_checks","base":"990eb96b5f8c","checks":[{"command":"test -f FINISHING.md","result":"red"}]}
+{"v":1,"at":"2026-11-28T12:44:35Z","ticket":"31","event":"guided","situation":"start","path":".rail/engine/guides/build.md","gh_calls":3}
