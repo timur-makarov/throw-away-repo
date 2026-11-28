@@ -197,10 +197,29 @@ def setup_projects(project, nn, cwd, projects, run):
     return True
 
 
+def install_tools(project, ref, run):
+    """Before commands run on a tree: install each listed tool they name and this machine lacks (rail docs
+    languages). It is a receipt and no step of the ticket's: a tool that could not be installed shows as the check
+    that could not run for the lack of it. Returns whether nothing is missing now."""
+    from . import toolbox
+    try:
+        done, failed = toolbox.ensure(project, ref, project.config["commands"]["timeout_secs"])
+    except Exception as e:  # a list that can't be read, a tree that can't be derived: the checks say what is missing
+        done, failed = [], [("the tools", str(e))]
+    if done:
+        run.steps.append({"step": "tools", "status": "ran", "result": "pass",
+                          "detail": f"installed {toolbox.versioned(done)} into {toolbox.bin_dir()}"})
+    if failed:
+        run.steps.append({"step": "tools", "status": "unavailable",
+                          "detail": "; ".join(f"{name}: {tail(output, 3)}" for name, output in failed)})
+    return not failed
+
+
 def setup(project, t, run, cwd=None):
     """At a claim: setup for the projects the ticket's scope reaches, then [commands] setup, which holds what
     belongs to the whole repository. A project the change first reaches at ship is set up then."""
     wt = cwd or t.worktree
+    install_tools(project, t.ref, run)
     scope = t.ticket.scope if getattr(t, "ticket", None) else []
     if not setup_projects(project, t.id, wt, in_scope(project, t.ref, scope) if scope else [], run):
         return False
@@ -496,6 +515,7 @@ def ship(project, f, run):
         run.record("rebase", True, project.patch_id(ref), f"onto {project.base}")
 
     project.use_trees(ref)  # a manifest the change adds is a project in its own ship, with its profile's rules and paths
+    install_tools(project, ref, run)  # and its tools are installed before its checks run
     patch_id = project.patch_id(ref)
     text = gitx.read_blobs([f"{ref}:{ticket_path(t.id)}"], project.root)[f"{ref}:{ticket_path(t.id)}"]
     tier = check(project, t.id, Ticket(text or ""), ref, wt, f.tier, run, patch_id, accepted=f.accepted,

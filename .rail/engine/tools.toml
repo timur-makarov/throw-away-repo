@@ -1,0 +1,96 @@
+# The tools Rail's own commands name: what a language profile's `setup` and `verify` run, the secret scan, and the
+# sensors that are on by default. Each is pinned to the version Rail's tests ran, and each has one way to install it
+# with no root, into ~/.local (RAIL_TOOLS_DIR names another folder). `rail provision` installs the ones a
+# repository's projects need and the machine lacks; `rail doctor` lists them (rail docs languages).
+#
+# An entry has `version` and one of:
+#   uv = "PACKAGE"       uv tool install PACKAGE==VERSION
+#   npm = "PACKAGE"      npm install -g PACKAGE@VERSION, under the tools folder
+#   go = "MODULE/PATH"   go install MODULE/PATH@vVERSION
+#   rustup = "COMPONENT" rustup component add COMPONENT, which follows the toolchain and has no version of its own
+#   file = "URL"         a release archive, checked against the sha256 its publisher gives. {version} and {asset} are
+#                        filled in; `assets` names the archive and its sha256 for each kind of machine, and `member`
+#                        is the program's path inside the archive.
+# `probe` is a command that exits 0 when the tool is there, for a tool that is no program of its own name on PATH.
+# The language's own toolchain (Python, Node, Rust, Go) is not here: Rail installs none, and `rail doctor` says
+# which one a project needs. Nor is a tool a project runs from its own dependencies: pytest, oxlint, tsc.
+
+[uv]
+version = "0.11.32"
+file = "https://github.com/astral-sh/uv/releases/download/{version}/uv-{asset}.tar.gz"
+member = "uv-{asset}/uv"
+[uv.assets]
+linux-x86_64 = ["x86_64-unknown-linux-gnu", "aab924fd522efd06f1c5f3b93a243864fc453132c94b2dc49f1371b528a4b967"]
+linux-aarch64 = ["aarch64-unknown-linux-gnu", "4d4fa08d95b06642e5800df6a22bd71455f23f988269e18da2847971d8c0bf31"]
+darwin-arm64 = ["aarch64-apple-darwin", "ed336d0ba49db8ef89b2b41fffa372ce63bd032f22a56f001c265891aec32829"]
+darwin-x86_64 = ["x86_64-apple-darwin", "77f5ca26c0de20e992a3677a174fe1121ee25c36f9b1434a863f75bf077a05eb"]
+
+[gitleaks]
+version = "8.24.2"
+file = "https://github.com/gitleaks/gitleaks/releases/download/v{version}/gitleaks_{version}_{asset}.tar.gz"
+member = "gitleaks"
+[gitleaks.assets]
+linux-x86_64 = ["linux_x64", "fa0500f6b7e41d28791ebc680f5dd9899cd42b58629218a5f041efa899151a8e"]
+linux-aarch64 = ["linux_arm64", "574a6d52573c61173add7ddb5e3cc68c0e82cb0735818a1eeb9a0a2de1643fbc"]
+darwin-arm64 = ["darwin_arm64", "90d13686937ac7429b97a3acbf1e1d0ce90d92ae2d0cf46a690bd8ae5230bea0"]
+darwin-x86_64 = ["darwin_x64", "bc3c46f8039ba716ba8461fa6745c9d1cfb90ca2f5f881d8d0cf66b7ba7b742c"]
+
+[ruff]
+version = "0.16.9"
+uv = "ruff"
+
+[basedpyright]
+version = "1.40.2"
+uv = "basedpyright"
+
+[pip-audit]
+version = "2.10.1"
+uv = "pip-audit"
+
+[pnpm]
+version = "10.28.0"
+npm = "pnpm"
+
+# The TypeScript sensor's linter. A project's own `verify` runs the oxlint among its dependencies.
+[oxlint]
+version = "1.95.0"
+npm = "oxlint"
+
+[rustfmt]
+rustup = "rustfmt"
+probe = "cargo fmt --version"
+
+[cargo-clippy]
+rustup = "clippy"
+probe = "cargo clippy --version"
+
+[cargo-deny]
+version = "0.22.1"
+file = "https://github.com/EmbarkStudios/cargo-deny/releases/download/{version}/cargo-deny-{version}-{asset}.tar.gz"
+member = "cargo-deny-{version}-{asset}/cargo-deny"
+[cargo-deny.assets]
+linux-x86_64 = ["x86_64-unknown-linux-musl", "13f7e825e9cb811c2f8de63f29b0f45851dfb53004029f0f2501af524728364d"]
+linux-aarch64 = ["aarch64-unknown-linux-musl", "0bac0838a1653ce693e4602b8634d15ca179edd2198e438af9c35ab1c551d509"]
+darwin-arm64 = ["aarch64-apple-darwin", "2afa2d672d2b2ee012835528d0c2acb73693ee973a8dc377db0e09d7d8dee9a2"]
+
+[golangci-lint]
+version = "2.5.0"
+file = "https://github.com/golangci/golangci-lint/releases/download/v{version}/golangci-lint-{version}-{asset}.tar.gz"
+member = "golangci-lint-{version}-{asset}/golangci-lint"
+[golangci-lint.assets]
+linux-x86_64 = ["linux-amd64", "c77313a77e19b06123962c411d9943cc0d092bbec76b956104d18964e274902e"]
+linux-aarch64 = ["linux-arm64", "48693a98a7f4556d1117300aae240d0fe483df8d6f36dfaba56504626101a66e"]
+darwin-arm64 = ["darwin-arm64", "0b3cbdc2a2472f60b538ebccb1b2e1ae5d938a051c010591aa68c6efd3706672"]
+darwin-x86_64 = ["darwin-amd64", "a7e684872b00637d642d088dde783c1b871161a92678fcf13d07abe6b5c32e36"]
+
+[govulncheck]
+version = "1.10.0"
+go = "golang.org/x/vuln/cmd/govulncheck"
+
+[lizard]
+version = "1.26.1"
+uv = "lizard"
+
+[jscpd]
+version = "5.4.3"
+uv = "jscpd"

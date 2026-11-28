@@ -117,7 +117,7 @@ class Project:
         # What the config itself holds, before the profiles of the projects add to it (use_trees).
         self._own = {"rules": list(self.config["rules"]), "tests": list(self.config["tests"]["paths"]),
                      "migration_paths": list(self.config["migration_paths"]),
-                     "generated": list(self.config["size"]["exclude"])}
+                     "generated": list(self.config["size"]["exclude"]), "sensors": list(self.config["sensors"])}
         from . import layout
         layout.check(self.layout())
         self.use_trees()
@@ -173,6 +173,8 @@ class Project:
         self.config["tests"]["paths"] = joined(self._own["tests"], found["tests"])
         self.config["migration_paths"] = joined(self._own["migration_paths"], found["migration_paths"])
         self.config["size"]["exclude"] = joined(self._own["generated"], found["generated"])
+        from . import sensors
+        self.config["sensors"] = sensors.merged(self._own["sensors"], found["sensors"], self.config["sensors_off"])
         self.origins = {glob: origin for glob, origin in found["origins"].items()
                         if glob not in self._own["migration_paths"]}
 
@@ -239,7 +241,10 @@ class Project:
                 t.ref = f"refs/heads/{t.branch}"
                 t.worktree = trees.get(t.branch) or stopped.get(t.branch)
                 t.rebasing = t.branch in stopped
-            elif t.remote_branch:
+            elif t.remote_branch and not t.merged:
+                # A merged ticket is read from the base branch. A branch of its id that is still on the remote is
+                # the one GitHub has not deleted yet, or one the engine left for a new start and could not delete:
+                # that one holds the attempts the ticket gave up, and no review.
                 t.ref = f"refs/remotes/{self.remote}/{t.remote_branch}"
             source = t.ref or base
             specs += [f"{source}:{ticket_path(nn)}", f"{source}:{events_path(nn)}", f"{source}:{review_path(nn)}"]

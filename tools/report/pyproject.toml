@@ -11,3 +11,8 @@ notes = { workspace = true }
 [tool.pytest.ini_options]
 pythonpath = ["src", "../../src"]
 testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

@@ -140,8 +140,9 @@ def tried_help(step, ticket):
 # What to do about it, for the agent's brief.
 MISSING_HELP = ("Nothing was checked: the shell couldn't start the command or a tool it calls, which isn't on this"
                 " machine or isn't executable. If your change removed, renamed or broke it, put it back. Otherwise"
-                " install it here to go on, and open a ticket so that [commands] provision (or setup) installs it on"
-                " every machine.")
+                " rail doctor says which tool or toolchain is missing: Rail installs the tools it lists itself and"
+                " no toolchain. Install what is left here to go on, and open a ticket so that [commands] provision"
+                " (or setup) installs it on every machine.")
 
 
 # After a ship step that could not run: the machine's lack is no attempt at the work.
@@ -165,10 +166,25 @@ def shell(command):
     return ["sh", "-c", "(set -o pipefail) 2>/dev/null && set -o pipefail; " + command]
 
 
+def tools_dir():
+    """Where Rail installs the tools its commands name (rail docs languages): ~/.local, or RAIL_TOOLS_DIR."""
+    return os.environ.get("RAIL_TOOLS_DIR") or os.path.join(os.path.expanduser("~"), ".local")
+
+
+def with_tools(env):
+    """`env` with the tools folder's bin on PATH, first, when it is not there: a shell that was started before a
+    tool was installed, or one whose PATH lacks the folder, still finds it."""
+    folder = os.path.join(tools_dir(), "bin")
+    path = env.get("PATH") or os.defpath
+    if folder not in path.split(os.pathsep):
+        env["PATH"] = folder + os.pathsep + path
+    return env
+
+
 def run_shell(command, cwd, env_extra=None, timeout=None, stdin=None):
     """Run a command through the shell (see `shell`), with `stdin` as its input. Returns (exit code or None on
     timeout, output, ms)."""
-    env = dict(os.environ)
+    env = with_tools(dict(os.environ))
     env.update(env_extra or {})
     start = time.monotonic()
     proc = subprocess.Popen(

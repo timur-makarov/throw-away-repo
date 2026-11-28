@@ -40,7 +40,9 @@ besides, applied to the project's paths:
 - a rule that forbids the language's suppression markers in added lines of its own files (`rail docs rules`);
 - its migration folders, as `migration_paths` holds them (the kind `data-loss`);
 - its generated files, left out of the size count as `[size] exclude` leaves files out;
-- its test files, as `[tests] paths` holds them.
+- its test files, as `[tests] paths` holds them;
+- its sensor, run in the project's folder at ship: `python-lint`, `typescript-lint`, `rust-lint` or `go-lint`
+  (`rail docs sensors`).
 
 None of this is written into `.rail/config.toml`: it is added to what the config holds each time the config is
 read, so a Python rule holds in `api/**` when `api/` is the Python project and nowhere else.
@@ -63,10 +65,10 @@ gets `uv`.
 
 | Profile | Manager, by lockfile | `setup` | `verify`, in order |
 |---|---|---|---|
-| `python` | `uv` (`uv.lock`), `poetry` (`poetry.lock`), `pip` (`requirements.txt`, or with no lockfile a tracked `requirements*.txt`) | `uv sync --locked` | format `uv run ruff format --check --extend-exclude .rail --extend-exclude .claude .`; lint `uv run ruff check --extend-exclude .rail --extend-exclude .claude .`; types `env -u GITHUB_ACTIONS uv run basedpyright --level error`; tests `uv run pytest -q`; audit `uv export --locked --no-emit-project --format requirements-txt \| pip-audit --disable-pip --no-deps -r /dev/stdin` |
+| `python` | `uv` (`uv.lock`), `poetry` (`poetry.lock`), `pip` (`requirements.txt`, or with no lockfile a tracked `requirements*.txt`) | `uv sync --locked` | format `uv run ruff format --check --extend-exclude .rail --extend-exclude .claude .`; lint `uv run ruff check --extend-exclude .rail --extend-exclude .claude .`; types `env -u GITHUB_ACTIONS uv run basedpyright --level error`; tests `uv run pytest -q`; audit `uv export --locked --no-emit-workspace --format requirements-txt \| pip-audit --disable-pip --no-deps -r /dev/stdin` |
 | `typescript` | `pnpm` (`pnpm-lock.yaml`), `npm` (`package-lock.json`), `yarn` (`yarn.lock`), `bun` (`bun.lock`) | `pnpm install --frozen-lockfile --ignore-scripts` | lint `pnpm exec oxlint --deny-warnings`; types `pnpm exec tsc --noEmit`; tests `pnpm test`; audit `pnpm audit` |
 | `rust` | `cargo` (`Cargo.lock`) | `cargo fetch --locked` | format `cargo fmt --check`; lint `cargo clippy --all-targets --locked -- -D warnings`; tests `cargo test --locked`; audit `cargo deny check advisories` |
-| `go` | `go` (`go.sum`) | `go mod download` | format `test -z "$(gofmt -l .)"`; lint `go vet ./...` and `golangci-lint run`; tests `go test -race ./...` (the race detector needs cgo and a C compiler); audit `govulncheck ./...` |
+| `go` | `go` (`go.sum`) | `go mod download` | format `test -z "$(gofmt -l .)"`; lint `go vet ./...` and `golangci-lint run --allow-parallel-runners`; tests `go test -race ./...` (the race detector needs cgo and a C compiler); audit `govulncheck ./...` |
 
 The other managers of a profile run the same parts through their own runner. How the parts are put together:
 
@@ -83,13 +85,45 @@ The other managers of a profile run the same parts through their own runner. How
 - An audit runs only on a change that touches the project's lockfile:
   `{ git diff --quiet "$RAIL_BASE"...HEAD -- ':(top)uv.lock' || AUDIT; }`. A new advisory on an old dependency
   then doesn't fail a ticket that has nothing to do with it.
+- golangci-lint runs with `--allow-parallel-runners`: without it a second run on the same machine ends with
+  "parallel golangci-lint is running", and two tickets of one Go project ship at the same time.
 - ruff leaves out `.rail` and `.claude`: Rail's engine and the agent's files are tracked in the project,
   and they are not its code.
 - An install runs no dependency's lifecycle scripts where the manager can turn them off (`--ignore-scripts`).
   Cargo can't: a build always runs the dependencies' build scripts and procedural macros.
 
-Every tool a command names has to be on the machine that runs it: a command the shell can't find is recorded
-as could not run (`rail docs retries`).
+## The tools
+
+Rail installs the tools these commands name. `.rail/engine/tools.toml` lists each one with the version Rail's
+tests ran and one way to install it with no root:
+
+| Tool | Installed with |
+|---|---|
+| `uv`, `gitleaks`, `golangci-lint`, `cargo-deny` | the release archive from its publisher's GitHub releases, checked against the sha256 the list holds |
+| `ruff`, `basedpyright`, `pip-audit`, `lizard`, `jscpd` | `uv tool install NAME==VERSION`, each in an environment of its own under the tools folder |
+| `pnpm` | `npm install -g pnpm@VERSION` |
+| `govulncheck` | `go install golang.org/x/vuln/cmd/govulncheck@vVERSION` |
+| `rustfmt`, `cargo-clippy` | `rustup component add`, which follows the project's toolchain |
+
+- **Which tools.** Those the commands of the tree's projects name, `[commands] setup` and `verify` and the
+  sensors' commands included, worked out from the tree each time. A project in a new language needs no line
+  anywhere.
+- **When.** When a ticket is claimed and when it is shipped, before the commands run; in `rail ci`; and in
+  `rail provision`, which a cloud environment's setup script runs so that the machine's snapshot holds them.
+  Only a tool the machine lacks is installed: one that is on `PATH` already is used as it is, whatever its
+  version. The answer's `tools` receipt says what was installed.
+- **Where.** `~/.local/bin`, or the `bin` folder of the folder `RAIL_TOOLS_DIR` names. Every command the engine
+  runs has that folder on its `PATH`. Your own shell has it only if your `PATH` does.
+- **On your own machine too.** These installs touch nothing outside that folder and need no root, so Rail makes
+  them on a person's machine as it does in a cloud session. `[commands] provision`, which runs as root, never
+  runs there.
+- **What Rail does not install.** A language's own toolchain: Python, Node, Rust (with rustup), Go. Nor the other
+  package managers (`poetry`, `yarn`, `bun`), nor curl. `rail doctor` names each one a project's commands need
+  and the machine lacks. Tools a project runs from its own dependencies come with its `setup`: `pytest`,
+  `oxlint`, `tsc`. `rail doctor` names one that a project neither declares nor finds on the machine, with the
+  command that adds it.
+- **When an install fails**, the `tools` receipt says why, and the check that needed the tool is recorded as
+  could not run (`rail docs retries`), as is any command the shell can't find.
 
 ## Workspaces
 

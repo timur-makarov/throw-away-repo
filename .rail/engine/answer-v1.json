@@ -308,6 +308,7 @@
               "CONSULT_LIMIT",
               "GIT",
               "MERGED",
+              "MERGE_ON_GITHUB",
               "NOTHING_TO_ACCEPT",
               "NOTHING_TO_AMEND",
               "NOT_ADOPTABLE",
@@ -321,6 +322,7 @@
               "NO_SOURCE",
               "NO_TICKET",
               "NO_TOPIC",
+              "NO_WORKTREE",
               "REBASING",
               "SOURCE_DUPLICATE",
               "SOURCE_FULL",
@@ -1542,6 +1544,16 @@
           }
         }
       }
+    },
+    "SENSORS": {
+      "says": "rail sensors ran the sensors on the change as the worktree has it; nothing was recorded.",
+      "owners": [
+        "agent"
+      ],
+      "kinds": [
+        "agent_task",
+        "rest"
+      ]
     },
     "SETUP_FAILED": {
       "says": "A setup command failed in the ticket's worktree.",

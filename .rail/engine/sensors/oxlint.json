@@ -1,0 +1,9 @@
+{
+  "plugins": ["typescript"],
+  "categories": {"correctness": "off"},
+  "rules": {
+    "no-unused-vars": "error",
+    "no-empty": "error",
+    "typescript/ban-ts-comment": "error"
+  }
+}

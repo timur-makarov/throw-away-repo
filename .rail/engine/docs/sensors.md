@@ -3,22 +3,63 @@
 A sensor is a ship step backed by a tool: a duplication finder, a complexity counter, a linter with rules
 stricter than `verify` asks of old code. A violation is one line of the tool's output. Only a violation on a
 line the change adds fails the ship, so a sensor works from day one on a codebase that is already full of
-what it looks for. No sensor is on until the project writes one.
+what it looks for.
+
+## The sensors every project has
+
+They are on with no line in the config, and Rail installs their tools (`rail docs languages`).
+
+| Sensor | Runs in | Fails a change that adds |
+|---|---|---|
+| `duplication` | the worktree | code that stands somewhere else in the tree too: 50 tokens and 10 lines or more, found by jscpd in source files of the languages it reads. A copy counts when more than half of its lines are new: two old copies fail nothing, nor does a line edited inside one |
+| `complexity` | the worktree | a function the change takes over a cyclomatic complexity of 25: a new one, or one that was at or under 25 before. One that was over it already fails only when the change adds 5 or more. lizard counts |
+| `python-lint` | each Python project's folder | an unused import or local (F401, F841), an exception swallowed (S110, E722) or caught as `Exception` (BLE001). ruff, with none of the project's settings |
+| `typescript-lint` | each TypeScript project's folder | an unused variable or import, an empty block, `@ts-ignore`. oxlint, with Rail's settings and none of the project's |
+| `rust-lint` | each Rust project's folder | `unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!`, `dbg!` outside tests. Clippy |
+| `go-lint` | each Go module's folder | unused code, an unused parameter, an error that is not checked (but that of `fmt.Fprint` and its kin), a type assertion that panics. golangci-lint, with Rail's settings and none of the project's |
+
+- A violation in a test file fails none of them (`[tests] paths`, and each profile's test files).
+- `sensors_off = ["complexity"]`, first in `.rail/config.toml`, turns one off by its id; `["*"]` turns all of
+  them off.
+- A `[[sensors]]` entry of the config with the same id takes the sensor's place. With it a project sets its own
+  limit: `command = 'python3 "$RAIL_ENGINE/sensors/complexity.py" --cap 30 --grow 3'`, or
+  `'python3 "$RAIL_ENGINE/sensors/duplication.py" --min-tokens 100 --min-lines 15'`. Add `tools = ["lizard"]`
+  (or `["jscpd"]`) so the tool is still installed, and `tests = false` to keep test files out.
+- The scripts and settings are the engine's own, in `.rail/engine/sensors/`, which a ticket changes only with a
+  person's approval. The command reads them through `RAIL_ENGINE`.
+
+The limits and the rules were set on past commits of open-source projects, as if each commit were a ticket
+(`tests/past_commits.py` in Rail's repository): a sensor that fails many changes people wrote and projects
+merged is asking for something else than what a careful change does.
+
+## A project's own sensor
 
 ```toml
 [[sensors]]
-id = "duplication"
+id = "words"
 paths = ["src/**"]                 # runs only when the change touches these; every change when left out
-command = 'jscpd --config "$RAIL_SENSORS/jscpd.json" --reporters xcode .'
+command = 'python3 "$RAIL_SENSORS/find.py" src'
 ok_exit = [0]                      # no violations; [0] when left out
 violations_exit = [1]              # violations printed; [1] when left out
-fix = "Call the code that already does this, or move both copies into one function."
+tests = true                       # false: a violation in a test file fails nothing; true when left out
+fix = "Say it another way."
 ```
+
+## How the step works
 
 **One step, last.** `sensors` runs after `checks`, at ship and in CI, so `verify` and the Done Contract speak
 first. Each sensor whose `paths` the change touches runs in the ticket's worktree, through the same shell and
 within the same `timeout_secs` as a check. A failure counts toward the retry budget like any step
-(`rail docs retries`). With no sensor due, the step is not run, and a project with no sensor has no such step.
+(`rail docs retries`). With no sensor due, the step is not run, and a project with every sensor off has no
+such step. A language's sensor runs in each project of that language the change touches, in the project's folder.
+
+**Before the ship.** `rail sensors NN`, or `rail sensors` in the ticket's worktree, runs the same sensors on
+the change as the worktree has it now: edits that are not committed and files git does not track yet count as
+the change. It keeps the same violations the step would, prints them the same way, and records nothing, so it
+is no attempt and writes no event. A worker run started by `rail work` may call it. The build guide asks the
+worker to run it before `rail advance`, as it runs the checks; the step at ship stays the one that counts.
+In the model runs so far no worker ran it (`rail docs guides`), and each that was sent back by the step
+mended the code in its next run.
 
 **What a violation is.** A line of the output of the form `path:line: message`. A range (`path:12-18:`) and a
 column (`path:12:5:`) are read too, colour codes are stripped, and a path may be absolute or start with `./`.
@@ -34,8 +75,9 @@ base branch, and drops it when:
 - the file is a lockfile or matches `[size] exclude`, as for the size count;
 - a marker answers it (below).
 
-**The tool reads the base branch's files.** The command gets two variables: `RAIL_SENSORS`, a folder holding
-the base branch's copy of `.rail/sensors/`, and `RAIL_MAP`, the base branch's `ARCHITECTURE.md`. Keep a
+**The tool reads the base branch's files.** The command gets three variables: `RAIL_SENSORS`, a folder holding
+the base branch's copy of `.rail/sensors/`; `RAIL_MAP`, the base branch's `ARCHITECTURE.md`; and `RAIL_ENGINE`,
+the engine's folder. Keep a
 sensor's config and scripts in `.rail/sensors/` and name them through `RAIL_SENSORS`: a ticket that edits them
 changes nothing for its own ship. `.rail/sensors/**` is in `person_paths`, as `.rail/config.toml` is, so a
 ticket that changes a sensor is a person's to approve. `RAIL_BASE` and `RAIL_TICKET` are set as for a check.

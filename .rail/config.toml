@@ -23,7 +23,7 @@ verify = 'gitleaks git --no-banner --redact -v --log-opts="$RAIL_BASE..HEAD"'   
                                           # repository, such as a secret scan over the branch's commits. The projects are
                                           # worked out from the tracked manifests, each with its language's setup and
                                           # verify: rail doctor prints them (rail docs languages)
-provision = '''python3 -m pip install --quiet --break-system-packages uv==0.11.32 ruff==0.16.9 basedpyright==1.40.2 pytest==9.1.1 pip-audit==2.10.1 && { command -v gitleaks >/dev/null || { curl -fsSL -o /tmp/gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.24.2/gitleaks_8.24.2_linux_x64.tar.gz && echo 'fa0500f6b7e41d28791ebc680f5dd9899cd42b58629218a5f041efa899151a8e  /tmp/gitleaks.tgz' | sha256sum -c - && tar -xzf /tmp/gitleaks.tgz -C /usr/local/bin gitleaks && rm /tmp/gitleaks.tgz; }; }'''                            # reader: rail provision, next in a cloud session, and CI. Installs, as root, what the
+provision = ""                            # reader: rail provision, next in a cloud session, and CI. Installs, as root, what the
                                           # checks need on a machine made for the work; never run on a person's own computer
 timeout_secs = 900                        # reader: every command run: setup, verify, each check, each review run
                                           # Every command runs through bash -o pipefail: a failure anywhere in a pipe

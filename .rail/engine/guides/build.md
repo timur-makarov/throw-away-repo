@@ -86,7 +86,8 @@ or the contract can't be met as written. For the second, amend the contract and 
 Each review round costs a full review of the change. A problem you remove now costs one edit.
 
 1. Run each `Check:` line and the project's `verify` command again, after your last edit, and read the
-   output.
+   output. Then run `rail sensors`: it runs the project's sensors on your change as it stands, the way the
+   ship will, and counts as no attempt. Mend what it lists.
 2. Read `git diff` against the base branch from top to bottom. Remove what the contract doesn't need: debug
    output, dead code, and edits you made on the way and no longer use.
 3. Look outside the diff. Find what calls or reads what you changed: callers, stored data, the shape of

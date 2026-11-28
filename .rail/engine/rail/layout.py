@@ -613,7 +613,20 @@ def extras(layouts):
             if p["profile"]:
                 found = paths.setdefault(p["profile"], [])
                 found += [path for path in p["paths"] if path not in found]
-    out = {"rules": [], "tests": [], "migration_paths": [], "generated": [], "origins": {}}
+    out = {"rules": [], "tests": [], "migration_paths": [], "generated": [], "origins": {}, "sensors": []}
+    # A profile's sensors run once in each project of the profile, in its folder (rail docs sensors).
+    seen = set()
+    for layout in layouts:
+        for p in layout.projects:
+            if p["profile"] and p["folder"] is not None and (p["profile"], p["folder"]) not in seen:
+                seen.add((p["profile"], p["folder"]))
+                for sensor in languages()[p["profile"]].get("sensors") or []:
+                    # Where the tool's file names start: the project's folder, or the workspace's for a tool that
+                    # names a member's files from there.
+                    named = p["workspace"] if sensor.get("relative_to") == "workspace" and p["workspace"] is not None \
+                        else p["folder"]
+                    out["sensors"].append(dict(sensor, folder=p["folder"], named_from=named, paths=list(p["paths"]),
+                                               project=p["name"]))
     for name in sorted(paths):
         profile = languages()[name]
         out["rules"] += [dict(rule, within=list(paths[name])) for rule in profile.get("rules") or []]
