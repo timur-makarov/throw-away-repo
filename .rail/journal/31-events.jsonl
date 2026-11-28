@@ -25,3 +25,4 @@
 {"v":1,"at":"2026-11-28T12:44:50Z","ticket":"31","event":"step","step":"verify:tools/report","status":"ran","result":"pass","patch_id":"15590aa2a4a94eb8554fe8d028e44a28440e27aa","detail":"exit 0","duration_ms":745}
 {"v":1,"at":"2026-11-28T12:44:51Z","ticket":"31","event":"step","step":"verify","status":"ran","result":"pass","patch_id":"15590aa2a4a94eb8554fe8d028e44a28440e27aa","detail":"exit 0","duration_ms":425}
 {"v":1,"at":"2026-11-28T12:44:51Z","ticket":"31","event":"step","step":"checks","status":"ran","result":"fail","patch_id":"15590aa2a4a94eb8554fe8d028e44a28440e27aa","detail":"test -f FINISHING.md: exit 1","duration_ms":2,"signature":"checks:caf585884eaa","gh_calls":3}
+{"v":1,"at":"2026-11-28T12:44:53Z","ticket":"31","event":"consulted","trigger":"retry_cap","step":"checks","verdict":"change","same_model":false,"gh_calls":1}
