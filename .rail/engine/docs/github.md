@@ -27,6 +27,11 @@ when the limit resets, as GitHub's answer to the doctor's first call says. Every
 the same person shares one limit. The line is a warning under a tenth of the limit; `rail stats` shows what a
 merged ticket costs in calls.
 
+Its `remote branches` line fails in a clone that fetches one branch, which `git clone --single-branch` and
+`git clone --depth 1` make. Such a clone never sees a ticket's pushed branch as the remote's, so Rail opens no
+pull request for the ticket and the ticket waits for a check that cannot start. The line gives the two
+commands that make the clone fetch every branch; after them, `rail next --ticket NN` opens the pull request.
+
 ## How tickets use pull requests
 
 - A PERSON ticket whose kind the project names in `approve_contract` (`rail docs kinds`) opens a contract pull

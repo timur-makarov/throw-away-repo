@@ -464,7 +464,8 @@ def collect(project, tickets, since=None, states=None, now=None):
             if e.get("event") == "worked":
                 rung = ":".join(part for part in (e.get("model"), e.get("effort")) if part) or NO_MODEL
                 w = workers.setdefault(rung, {"runs": 0, "cost_usd": 0.0, "minutes": 0.0, "turns": 0, "budget": 0,
-                                              "timeout": 0, "error": 0, "resumed": 0, "resume_failed": 0})
+                                              "timeout": 0, "error": 0, "resumed": 0, "resume_failed": 0,
+                                              "checked": 0, "check_failed": 0, "mending": 0})
                 w["runs"] += 1
                 w["cost_usd"] += e.get("cost_usd") or 0
                 w["minutes"] += e.get("minutes") or 0
@@ -472,6 +473,9 @@ def collect(project, tickets, since=None, states=None, now=None):
                     w[e["end"]] += 1
                 w["resumed"] += bool(e.get("resumed"))
                 w["resume_failed"] += bool(e.get("resume_failed"))
+                w["checked"] += bool(e.get("checked"))
+                w["check_failed"] += e.get("checked") not in (None, "pass")
+                w["mending"] += bool(e.get("mends"))
         names_cause += bool(t.ticket and t.ticket.get("caused_by"))
         mine = _projects_of(project, t)
         driven = _driven(t.events)
@@ -747,6 +751,11 @@ def render_worker(data):
     failed = sum(w["resume_failed"] for w in runs.values())
     if failed:
         lines.append(f"Runs that could not resume their session and started fresh: {failed}.")
+    checked = sum(w["checked"] for w in runs.values())
+    if checked:
+        lines.append(f"Runs after which rail work ran the ship's checks: {checked}. One failed after"
+                     f" {sum(w['check_failed'] for w in runs.values())} of them, and"
+                     f" {sum(w['mending'] for w in runs.values())} runs went on with what failed.")
     acted = data["worker"]["person_acted"]
     if acted["tickets"]:
         lines.append(f"Merged tickets a person acted on: {acted['tickets']}, whose runs reported"

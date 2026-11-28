@@ -42,7 +42,8 @@ A page that only applies at a step the engine knows lives with the engine, in `.
 The sentence of `build.md` that tells the worker to run `rail sensors` was tested with a model run and did
 nothing: in 30 runs of a worker on claude-sonnet-5-5, none ran the command, and 14 failed a ship at
 `verify`, which the same step of the guide asks the worker to run first. The ship's `sensors` step is what
-holds (`rail docs sensors`). No other wording for the sentence was tried.
+holds (`rail docs sensors`). No other wording for the sentence was tried: `rail work` now runs the ship's
+checks itself after the worker stops, and the same worker goes on with what failed (`rail docs loop`).
 
 The pages in `.claude/skills/` are Claude Code skills, so a session with no ticket can use them too. Three
 are for the time before a ticket exists, with a person present. Each is optional, and stopping after any of

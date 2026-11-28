@@ -2,7 +2,7 @@
 
 `.rail/engine/tools.toml` lists every tool a language profile's commands, the secret scan or a built-in sensor
 names, each pinned to the version Rail's tests ran and with one way to install it, with no root, into a folder of
-the person's own. What a repository needs is worked out from its projects each time it is asked: nothing about it is
+the person's own. A set of rules a tool reads is in the list too, as a repository fetched at one commit. What a repository needs is worked out from its projects each time it is asked: nothing about it is
 written into the config, so a language added later needs no line anywhere.
 """
 
@@ -20,11 +20,12 @@ import tempfile
 from .util import run_shell, tail, tools_dir, with_tools
 
 FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools.toml")
-KINDS = ("file", "uv", "npm", "go", "rustup")
+KINDS = ("file", "uv", "npm", "go", "rustup", "git")
 # What an install needs first: another tool of the list, or a toolchain, which Rail does not install.
-VIA = {"uv": "uv", "npm": "npm", "go": "go", "rustup": "rustup", "file": "curl"}
+VIA = {"uv": "uv", "npm": "npm", "go": "go", "rustup": "rustup", "file": "curl", "git": "git"}
 TOOLCHAINS = {"npm": "Node", "node": "Node", "go": "Go", "cargo": "Rust", "rustup": "Rust (rustup)",
-              "python3": "Python", "curl": "curl"}
+              "python3": "Python", "curl": "curl", "git": "git"}
+FETCHED = ".rail-fetched"  # in a folder Rail fetched whole: a fetch that was cut short leaves none
 
 
 @functools.lru_cache(maxsize=None)
@@ -47,8 +48,18 @@ def which(name):
     return shutil.which(name, path=with_tools(dict(os.environ))["PATH"])
 
 
+def folder(name):
+    """Where a repository of the list is kept: the folder its `env` variable names, which a person sets to use a
+    copy of their own, or else a folder under the tools folder named after the commit, so a new pin is a new
+    folder. It is in no repository's worktree, so no ticket can commit it."""
+    entry = catalog()[name]
+    return os.environ.get(entry.get("env") or "") or os.path.join(tools_dir(), "share", "rail", name, entry["commit"])
+
+
 def present(name):
     entry = catalog().get(name) or {}
+    if "git" in entry:
+        return bool(os.environ.get(entry.get("env") or "")) or os.path.isfile(os.path.join(folder(name), FETCHED))
     if entry.get("probe"):
         return subprocess.run(["bash", "-c", entry["probe"]], env=with_tools(dict(os.environ)), capture_output=True,
                               stdin=subprocess.DEVNULL).returncode == 0
@@ -67,6 +78,7 @@ def needed(project, ref=None):
     found = set()
     for p in project.layout(ref).projects:
         found |= {part["tool"] for part in p["parts"]} | {p["manager"]} | _named(p["setup"]) | _named(p["verify"])
+        found |= {step["tool"] for step in p["fix"]} | {name for step in p["fix"] for name in _named(step["run"])}
     for command in (project.config["commands"]["setup"], project.config["commands"]["verify"]):
         found |= _named(command)
     for sensor in sensors.every(project, ref):
@@ -88,7 +100,7 @@ def missing(project, ref=None):
 
 
 # What a project's commands start besides the listed tools, and what a person installs to have it.
-TOOLCHAIN_OF = {"go": "Go", "gofmt": "Go", "cargo": "Rust (rustup)", "npm": "Node", "npx": "Node", "node": "Node",
+TOOLCHAIN_OF = {"go": "Go", "cargo": "Rust (rustup)", "npm": "Node", "npx": "Node", "node": "Node",
                 "pip": "Python", "python3": "Python"}
 
 
@@ -148,7 +160,8 @@ def ensure(project, ref=None, timeout=None):
 
 
 def versioned(names):
-    return ", ".join(f"{name} {catalog()[name].get('version', '')}".strip() for name in names)
+    return ", ".join(f"{name} {catalog()[name].get('version') or catalog()[name].get('commit', '')[:12]}".strip()
+                     for name in names)
 
 
 def line(name):
@@ -166,6 +179,8 @@ def line(name):
         return f"GOBIN={bin_dir()} go install {entry['go']}@v{version}"
     if how == "rustup":
         return f"rustup component add {entry['rustup']}"
+    if how == "git":
+        return f"git fetch --depth 1 {entry['git']} {entry['commit']}, checked out into {folder(name)}"
     asset = (entry.get("assets") or {}).get(machine())
     if not asset:
         return ""
@@ -185,6 +200,8 @@ def install(name, timeout=None):
         if not asset:
             return False, f"{name} {entry['version']} has no release for this kind of machine ({machine()}): install it your own way"
         ok, output = _fetch(name, entry, asset)
+    elif how == "git":
+        ok, output = _clone(name, entry)
     else:
         code, output, _ = run_shell(line(name), os.path.expanduser("~"), None, timeout)
         ok = code == 0
@@ -192,6 +209,26 @@ def install(name, timeout=None):
     if ok and not present(name):
         ok, output = False, f"{output}\n{name} is still not on PATH after its install ({bin_dir()} is where it goes)"
     return ok, "" if ok else output
+
+
+def _clone(name, entry):
+    """One commit of a repository, with no history and no .git folder: files to read, not a checkout to work in."""
+    target = folder(name)
+    part = target + ".part"
+    shutil.rmtree(part, ignore_errors=True)
+    os.makedirs(part)
+    for args in (["init", "--quiet"], ["fetch", "--quiet", "--depth", "1", entry["git"], entry["commit"]],
+                 ["checkout", "--quiet", "FETCH_HEAD"]):
+        done = subprocess.run(["git", *args], cwd=part, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        if done.returncode:
+            shutil.rmtree(part, ignore_errors=True)
+            return False, f"$ git {' '.join(args)}\n{tail(done.stderr, 5)}"
+    shutil.rmtree(os.path.join(part, ".git"), ignore_errors=True)
+    with open(os.path.join(part, FETCHED), "w") as f:
+        f.write(entry["commit"] + "\n")
+    shutil.rmtree(target, ignore_errors=True)
+    os.replace(part, target)
+    return True, ""
 
 
 def _fetch(name, entry, asset):

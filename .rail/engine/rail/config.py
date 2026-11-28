@@ -43,7 +43,7 @@ DEFAULTS = {
     "worker": {"ladder": ["claude-sonnet-5-5:medium", "claude-sonnet-5-5:high", "claude-opus-5-5:medium"],
                "person_ladder": ["claude-opus-5-5:medium", "claude-opus-5-5:high"],
                "contract": "claude-opus-5-5:high", "command": WORKER_COMMAND, "timeout_minutes": 90,
-               "ticket_usd": 40.0, "daily_usd": 0.0},
+               "mend_rounds": 2, "ticket_usd": 40.0, "daily_usd": 0.0},
     "sweep": {"after": 20, "every": 20},
     "stats": {"held_days": 14},
     "map": {"depth": 1, "ignore": []},
@@ -66,9 +66,10 @@ DEFAULTS = {
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 RULE_KEYS = {"id": str, "files": str, "forbid": list, "only_in": str, "allow": list, "fix": str, "why": str,
              "flag": bool}
-PROJECT_KEYS = {"name": str, "paths": list, "setup": str, "verify": str, "uses": list}
+PROJECT_KEYS = {"name": str, "paths": list, "setup": str, "verify": str, "fix": str, "uses": list}
 SENSOR_KEYS = {"id": str, "paths": list, "command": str, "ok_exit": list, "violations_exit": list, "fix": str,
-               "tests": bool, "tools": list}
+               "tests": bool, "tools": list, "compare": str}
+COMPARE = ("base", "tool")  # a sensor whose findings count wherever their line is (rail docs sensors)
 SURFACE_KEYS = {"name": str, "kind": str, "projects": list, "check": str}
 # Arrays of tables: each item's keys and types, and the key every item needs.
 TABLE_ARRAYS = {"rules": (RULE_KEYS, "id"), "projects": (PROJECT_KEYS, "name"), "sensors": (SENSOR_KEYS, "id"),
@@ -179,6 +180,8 @@ def load(root):
                 raise RailError(f"config: sensors[{n}].{key} must be a list of exit codes")
         if not all(isinstance(path, str) for path in sensor.get("paths", [])):
             raise RailError(f"config: sensors[{n}].paths must be a list of strings")
+        if sensor.get("compare", COMPARE[0]) not in COMPARE:
+            raise RailError(f"config: sensors[{n}].compare is \"base\" or \"tool\"; got \"{sensor['compare']}\"")
     from . import product
     for n, surface in enumerate(config["surfaces"]):
         if not surface["name"].strip() or ":" in surface["name"] or "/" in surface["name"] \

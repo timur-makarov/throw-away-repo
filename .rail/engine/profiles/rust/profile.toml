@@ -13,7 +13,10 @@ tests = ["**/tests/**", "**/benches/**"]                   # unit tests inside s
 # dependencies' build scripts and procedural macros: cargo has no switch for it. `member` is what a part runs
 # for a member of a Cargo workspace, where {name} is the member's package name; not checked on a machine with
 # cargo. A [[projects]] entry of the config puts the repository's own commands in their place (rail docs
-# languages).
+# languages). `fix` is what Rail runs before the checks when a change touches a file that matches `files`, and
+# commits (rail docs languages). Both steps take the whole package, and Rail puts back every file the change did not
+# touch. The first is clippy's machine-applicable fixes for the lints of the rust-lint sensor, run until they change
+# nothing and undone when their result fails the `lint` part above; then cargo fmt, with the project's settings.
 [[managers]]
 name = "cargo"
 lockfile = "Cargo.lock"
@@ -24,24 +27,38 @@ verify = [
   { part = "tests", tool = "cargo", run = "cargo test --locked", member = "cargo test --locked -p {name}" },
   { part = "audit", tool = "cargo-deny", run = "cargo deny check advisories" },
 ]
+fix = [
+  { tool = "cargo-clippy", files = ["*.rs"], run = 'python3 "$RAIL_ENGINE/sensors/cargo-clippy.py" --fix', member = 'python3 "$RAIL_ENGINE/sensors/cargo-clippy.py" --fix -p {name}' },
+  { tool = "rustfmt", files = ["*.rs"], run = "cargo fmt", member = "cargo fmt -p {name}" },
+]
 
 [[rules]]
 id = "no-new-rust-suppressions"
 files = "**/*.rs"
-forbid = ["#[allow(", "#![allow(", "#[ignore"]
+forbid = ["#[allow(", "#![allow(", "#[expect(", "#![expect(", "#[ignore"]
 fix = "Fix the cause instead of silencing the check."
 why = "the Rust profile: a lint allowed, or a test ignored"
 
 # The profile's sensor (rail docs sensors): what `verify` does not ask of old code and a change should not add.
-# Clippy's lints for code that panics instead of returning an error, and for what a debugging session leaves. It
-# does not build the tests, so a test may unwrap. Every other lint is allowed here (-A warnings): `verify` asks
-# for those. Cargo names a member's files from the workspace's root.
+# Clippy's `all`, `pedantic`, `nursery` and `cargo` groups less the lints that were wrong too often, 22 lints of
+# `restriction` (unwrap, todo!, dbg!, an #[allow], unsafe without a SAFETY comment, ...) and rustc's unused code,
+# with Rail's settings (engine/sensors/cargo-clippy/). An #[allow] in the source hides none of clippy's findings.
+# Tests are built too, and may unwrap, expect, panic and print. It runs over the package of the folder it runs in,
+# and names the files from there.
 [[sensors]]
 id = "rust-lint"
-command = "cargo clippy --locked --message-format short -- -A warnings -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic -D clippy::todo -D clippy::unimplemented -D clippy::dbg_macro"
-violations_exit = [101]
-relative_to = "workspace"
+command = 'python3 "$RAIL_ENGINE/sensors/cargo-clippy.py"'
 tools = ["cargo-clippy"]
 tests = false
 # Not tested with a model run: the `fix` line, which the worker reads when the sensor fails its ship.
-fix = "Return the error to the caller with `?`, or handle the case; take out what was left from debugging."
+fix = "Change the code as the lint's message says: return an error with `?` or handle the case instead of unwrapping, take out what was left from debugging, delete what nothing uses. An #[allow] or #[expect] is a finding of its own."
+
+# Semgrep, with Semgrep's own rules for Rust, on the files a change touches (rail docs sensors). The rules are
+# fetched at the commit Rail's list names and are in no repository; `sensors_off = ["*-semgrep"]` switches the
+# sensor off in every language.
+# Not tested with a model run: the fix line.
+[[sensors]]
+id = "rust-semgrep"
+command = 'python3 "$RAIL_ENGINE/sensors/semgrep_scan.py" rust'
+tools = ["semgrep", "semgrep-rules"]
+fix = "Do what the rule's message asks."

@@ -154,6 +154,7 @@ def checks(project):
 
     if project.remote:
         from . import forge
+        found.append(fetched_branches(project))
         repo = forge.github_repo(project)
         if not repo:
             found.append(("forge", None, "the remote isn't on GitHub, and only GitHub is supported"))
@@ -163,6 +164,21 @@ def checks(project):
             if found[-1][0] != "gh":  # gh reads the repository
                 found += toolsmod.github_checks(project, repo)
     return found
+
+
+def fetched_branches(project):
+    """A clone made for one branch (git clone --single-branch, which --depth implies) fetches only that branch. The
+    branch of a ticket that Rail pushes then never shows here as the remote's, so no pull request is opened for it
+    and the ticket waits for a check that cannot start."""
+    remote = project.remote
+    _, out = _run(["git", "config", "--get-all", f"remote.{remote}.fetch"], project.root)
+    every = f"refs/heads/*:refs/remotes/{remote}/*"
+    if any(spec.lstrip("+") == every for spec in out.split()):
+        return ("remote branches", True, f"this clone fetches every branch of {remote}")
+    return ("remote branches", False,
+            f"this clone fetches only {' '.join(out.split()) or 'nothing'} from {remote}, so a ticket's branch that"
+            f" Rail pushes is never seen here as the remote's, and no pull request is opened for it. Run: git config"
+            f" remote.{remote}.fetch '+{every}' && git fetch {remote}")
 
 
 def listed_tools(project):

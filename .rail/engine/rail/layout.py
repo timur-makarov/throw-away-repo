@@ -321,11 +321,11 @@ def _manager(profile, names, folder, space):
 
 
 def _commands(manager, member, type_check):
-    """(setup, the parts of verify) for a project: a part is {part, tool, run}. A member of a workspace runs the
-    commands that name it. A part named `types` is left out where type checking is off, and an `audit` runs only when
-    the change touches the lockfile."""
+    """(setup, the parts of verify, the fix steps) for a project: a part is {part, tool, run}, a fix step
+    {tool, files, run}. A member of a workspace runs the commands that name it. A part named `types` is left out
+    where type checking is off, and an `audit` runs only when the change touches the lockfile."""
     if not manager:
-        return "", []
+        return "", [], []
     named = member if member and re.fullmatch(r"[\w@./+-]+", member) else shlex.quote(member or "")
     setup = (manager.get("member_setup") if member else None) or manager["setup"]
     parts = []
@@ -336,18 +336,23 @@ def _commands(manager, member, type_check):
         if part["part"] == "audit":
             run = f'{{ git diff --quiet "$RAIL_BASE"...HEAD -- {shlex.quote(":(top)" + manager["lock"])} || {run}; }}'
         parts.append({"part": part["part"], "tool": part["tool"], "run": run})
-    return setup.replace("{name}", named), parts
+    fixes = [{"tool": step["tool"], "files": list(step.get("files") or ["*"]),
+              "run": ((step.get("member") if member else None) or step["run"]).replace("{name}", named)}
+             for step in manager.get("fix") or []]
+    return setup.replace("{name}", named), parts, fixes
 
 
 class Layout:
     """The projects of one tree: `projects`, sorted by name, each
 
-        {name, folder, paths, profile, manager, setup, verify, parts, uses, workspace, member, type_check, entry}
+        {name, folder, paths, profile, manager, setup, verify, parts, fix, uses, workspace, member, type_check, entry}
 
     `folder` is where the project's commands run ("" for the repository's root, None for a project that an entry of
     [[projects]] declares and no manifest marks, whose commands run at the root). `parts` are the parts of the
-    profile's verify, [] once an entry replaced it. `workspace` is its workspace's root folder, `member` its package
-    name there. `entry`: a [[projects]] entry changed or declared it."""
+    profile's verify, [] once an entry replaced it. `fix` are the profile's fix steps (rail docs languages), which go
+    with its verify: an entry that replaces `verify` drops them, and an entry's own `fix` is one step. `workspace`
+    is its workspace's root folder, `member` its package name there. `entry`: a [[projects]] entry changed or
+    declared it."""
 
     def __init__(self, tree, config):
         self.tree = tree
@@ -386,10 +391,10 @@ class Layout:
                 # Where the manager's filter does not match the package at a workspace's root, that package runs
                 # the lines a project outside a workspace runs, in the root.
                 plain = bool(space and manager and folder == space["root"] and manager.get("root_plain"))
-                setup, parts = _commands(manager, None if plain else member, type_check)
+                setup, parts, fixes = _commands(manager, None if plain else member, type_check)
                 found.append({"name": folder or ROOT, "folder": folder, "paths": [_join(folder, "**")], "profile": name,
                               "manager": manager["name"] if manager else None, "setup": setup,
-                              "verify": " && ".join(part["run"] for part in parts), "parts": parts,
+                              "verify": " && ".join(part["run"] for part in parts), "parts": parts, "fix": fixes,
                               "uses": list(space["uses"].get(folder) or []) if space else [],
                               "workspace": space["root"] if space else None, "member": member,
                               "type_check": type_check, "entry": False})
@@ -406,7 +411,8 @@ class Layout:
             p = by_name.get(entry["name"])
             if p is None:
                 p = {"name": entry["name"], "folder": None, "paths": [], "profile": None, "manager": None, "setup": "",
-                     "verify": "", "parts": [], "uses": [], "workspace": None, "member": None, "type_check": None}
+                     "verify": "", "parts": [], "fix": [], "uses": [], "workspace": None, "member": None,
+                     "type_check": None}
                 found.append(p)
                 by_name[p["name"]] = p
             p["entry"] = True
@@ -415,7 +421,9 @@ class Layout:
             if "setup" in entry:
                 p["setup"] = entry["setup"]
             if "verify" in entry:
-                p["verify"], p["parts"] = entry["verify"], []
+                p["verify"], p["parts"], p["fix"] = entry["verify"], [], []
+            if "fix" in entry:
+                p["fix"] = [{"tool": "", "files": ["*"], "run": entry["fix"]}] if entry["fix"] else []
             if "uses" in entry:
                 p["uses"] = sorted(set(p["uses"]) | set(entry["uses"]))  # an entry adds to what the files show
         self.projects = sorted(found, key=lambda p: p["name"])

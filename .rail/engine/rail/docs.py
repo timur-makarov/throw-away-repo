@@ -78,9 +78,13 @@ READERS = {
                       " set. The engine reads total_cost_usd, session_id, num_turns and subtype from its last JSON"
                       " result line, when there is one. Not every CLI version honours --max-turns: worker.timeout_minutes is"
                       " the bound every run has. Empty: rail work runs nothing (rail docs loop)",
-    "worker.timeout_minutes": "work: one worker run's wall clock, after which the engine ends it and records"
+    "worker.timeout_minutes": "work: the wall clock of the worker runs of one rail work, after which the engine ends the run and records"
                               " timeout. Keep it under the Bash tool's BASH_MAX_TIMEOUT_MS; rail doctor says when it"
                               " isn't",
+    "worker.mend_rounds": "work: after a worker's run that a ship comes after, rail work runs the ship's checks itself"
+                          " (all but the product), and while one fails the same worker session goes on with what"
+                          " failed, at most this many times. Nothing is recorded as an attempt. All the runs share"
+                          " worker.timeout_minutes. 0 switches it off (rail docs loop)",
     "worker.ticket_usd": "next and every command that answers for a ticket: when the cost its worker and review runs"
                          " reported since a person last acted passes this many dollars, the ticket waits for a person"
                          " (BUDGET). 0 switches it off (rail docs retries)",
