@@ -54,6 +54,8 @@ DEFAULTS = {
     "rules": [],
     "init": {"skill_dirs": [".claude/skills"], "other_manifests": []},
     "sensors": [],
+    # Ids of Rail's own sensors that are off here (rail docs sensors); "*" is every one of them.
+    "sensors_off": [],
     "tools": {},
     "projects": [],
     # How the product is started, and each way users reach it with the script that drives it (rail docs product).
@@ -65,7 +67,8 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 RULE_KEYS = {"id": str, "files": str, "forbid": list, "only_in": str, "allow": list, "fix": str, "why": str,
              "flag": bool}
 PROJECT_KEYS = {"name": str, "paths": list, "setup": str, "verify": str, "uses": list}
-SENSOR_KEYS = {"id": str, "paths": list, "command": str, "ok_exit": list, "violations_exit": list, "fix": str}
+SENSOR_KEYS = {"id": str, "paths": list, "command": str, "ok_exit": list, "violations_exit": list, "fix": str,
+               "tests": bool, "tools": list}
 SURFACE_KEYS = {"name": str, "kind": str, "projects": list, "check": str}
 # Arrays of tables: each item's keys and types, and the key every item needs.
 TABLE_ARRAYS = {"rules": (RULE_KEYS, "id"), "projects": (PROJECT_KEYS, "name"), "sensors": (SENSOR_KEYS, "id"),

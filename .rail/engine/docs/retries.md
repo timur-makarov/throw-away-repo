@@ -127,8 +127,9 @@ attempt, the worker ladder doesn't move, and consult is not asked:
 
 - **A command the shell couldn't start** (exit 127: not found; 126: found but not executable) is recorded as
   `could_not_run`: nothing was checked. A verify that couldn't run is never taken for a red base. The brief
-  says to put the program back if the change removed it, or to install it and open a ticket so that
-  `[commands] provision` (or `setup`) installs it on every machine.
+  says to put the program back if the change removed it, or to read `rail doctor`, which names the tool or
+  toolchain that is missing, install what Rail does not install itself (`rail docs languages`), and open a
+  ticket so that `[commands] provision` (or `setup`) installs it on every machine.
   A sensor that ends with an exit code it doesn't declare is `could_not_run` too, with a brief of its own: the
   tool crashed or is set up wrongly, and nothing needs installing (`rail docs sensors`).
 - **A declared tool out of reach.** After a failed `verify`, `Check:` line or sensor, the engine runs the

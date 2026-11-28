@@ -106,7 +106,10 @@ READERS = {
                    " triage). The reviewer's brief lists the changed ones. Empty switches both off",
     "rules": "ship and CI: structure rules on added lines and files (rail docs rules)",
     "sensors": "ship and CI, last: each entry runs a tool when the change touches its paths, and a line of its output"
-               " on a line the change adds fails the step (rail docs sensors)",
+               " on a line the change adds fails the step (rail docs sensors). Rail's own sensors are on without an"
+               " entry; an entry with the id of one takes its place",
+    "sensors_off": "ship and CI: ids of Rail's own sensors that are off here (duplication, complexity, python-lint,"
+                   " typescript-lint, rust-lint, go-lint); \"*\" is every one of them (rail docs sensors)",
     "product.start": "ship and CI, the product step, and doctor: starts the product in the ticket's worktree and"
                      " returns, with RAIL_TICKET set so that two tickets take a port and a database each (rail docs"
                      " product). Empty: nothing is started",

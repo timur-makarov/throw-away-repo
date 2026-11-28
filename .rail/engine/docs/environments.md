@@ -4,7 +4,7 @@ Environments belong to the project. Rail touches each at one named point.
 
 | Environment | What Rail does |
 |---|---|
-| The machine | In a cloud session and on a CI runner, `provision` installs what the checks need, once per machine, as root. On your own computer Rail installs nothing: `rail provision` shows the command |
+| The machine | On every machine Rail installs the tools it lists that the project's commands name, with no root, into `~/.local/bin` (`rail docs languages`). In a cloud session and on a CI runner, `provision` installs what else the checks need, once per machine, as root. On your own computer that line never runs: `rail provision` shows it |
 | Local | `setup` runs in each ticket's worktree with `RAIL_TICKET` set, so parallel tickets can name their own databases and ports. `verify` and the checks run at ship |
 | Dev | Nothing at runtime: a ticket ends at its merge, and the project's CD deploys the base branch. Add one step to that CD: after a deploy, run the smoke check, and when it fails, open an issue labelled `rail` whose body starts with `Commit: <sha>`. The intake reverts first, then fixes (below) |
 | Prod | Nothing. A release goes through the project's CD gate; Rail has no part in it |

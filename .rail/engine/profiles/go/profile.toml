@@ -20,7 +20,7 @@ setup = "go mod download"
 verify = [
   { part = "format", tool = "gofmt", run = 'test -z "$(gofmt -l .)"' },
   { part = "lint", tool = "go", run = "go vet ./..." },
-  { part = "lint", tool = "golangci-lint", run = "golangci-lint run" },
+  { part = "lint", tool = "golangci-lint", run = "golangci-lint run --allow-parallel-runners" },
   { part = "tests", tool = "go", run = "go test -race ./..." },
   { part = "audit", tool = "govulncheck", run = "govulncheck ./..." },
 ]
@@ -31,3 +31,14 @@ files = "**/*.go"
 forbid = ["//nolint", "t.Skip("]
 fix = "Fix the cause instead of silencing the check."
 why = "the Go profile: a linter silenced, or a test skipped"
+
+# The profile's sensor (rail docs sensors): what `verify` does not ask of old code and a change should not add. It
+# runs golangci-lint with Rail's own settings, never the project's: unused code, unused parameters, an error that
+# is not checked, a type assertion that panics. Test files are left out.
+[[sensors]]
+id = "go-lint"
+command = 'golangci-lint run --allow-parallel-runners -c "$RAIL_ENGINE/sensors/golangci.yml" ./...'
+tools = ["golangci-lint"]
+tests = false
+# Not tested with a model run: the `fix` line, which the worker reads when the sensor fails its ship.
+fix = "Check the error, use the two-value form of the assertion, and remove what nothing uses."

@@ -20,3 +20,8 @@ members = ["tools/report"]
 
 [tool.basedpyright]
 exclude = ["tools", "**/__pycache__", "**/.*"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

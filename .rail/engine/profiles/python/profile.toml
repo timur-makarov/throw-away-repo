@@ -65,3 +65,16 @@ files = "**/*.py"
 forbid = ["# type: ignore", "# pyright: ignore", "@pytest.mark.skip", "@pytest.mark.xfail"]
 fix = "Fix the cause instead of silencing the check."
 why = "the Python profile: a type checker silenced, or a test skipped or expected to fail"
+
+# The profile's sensor (rail docs sensors): what `verify` does not ask of old code and a change should not add. It
+# runs in each project's folder with the ruff of Rail's list and none of the project's own settings, so a ticket
+# can't loosen it: an unused import or local, and an exception swallowed or caught as `Exception`. Left out after
+# the run on past commits (tests/past_commits.py): `Any` in a signature (ANN401) and unused arguments (ARG), which
+# people write on purpose for a framework's callbacks, and a blanket `type: ignore` (PGH003), which the profile's
+# rule above refuses already.
+[[sensors]]
+id = "python-lint"
+command = "ruff check --isolated --no-fix --output-format concise --select F401,F841,S110,BLE001,E722 --per-file-ignores '__init__.py:F401' --extend-exclude .rail --extend-exclude .claude ."
+tools = ["ruff"]
+tests = false
+fix = "Remove what is unused; name the exception you mean, and handle it or let it rise."

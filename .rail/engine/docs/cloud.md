@@ -6,7 +6,7 @@ of the two it is on.
 
 | | In a cloud session | On your own machine |
 |---|---|---|
-| Tools the checks need | Rail installs them: `[commands] provision` runs as root, once per machine | You install them; `rail provision` only shows the command |
+| Tools the checks need | Rail installs the tools it lists, with no root (`rail docs languages`). `[commands] provision` installs the rest: it runs as root, once per machine | Rail installs the tools it lists, with no root. You install the rest; `rail provision` shows the command and never runs it |
 | Setting the project up | The agent does it all and opens one pull request; you confirm by merging it | The agent proposes each choice and you confirm it |
 | Guard | The rules that protect the rail stay: no force push, no push to the base branch, no merge outside the engine, no journal edits, no `.env` | The same, plus asks before `sudo`, `git reset --hard`, `git clean -f` and `rm -r` outside the worktree, and no download piped into a shell |
 | A person's acts | On GitHub: the label `rail:go`, a comment, the merge button | The same, or `rail accept` in the terminal |
@@ -34,11 +34,12 @@ of the two it is on.
    `.rail/engine/environment-setup.sh`, which you can paste yourself; they are the same for every project,
    because what a project needs is in its own `[commands] provision`. They run `rail provision` when the environment's
    machine is built: it links `rail` onto `PATH`, writes Rail's hooks into the machine's own Claude Code
-   settings, and runs the project's `provision` command. The result is kept as a snapshot, so later sessions
-   start with everything in place. Without the script, `rail next` asks the agent to run `rail provision` when
-   the project has a `provision` command, since the checks need what it installs. Rail's own hooks reach the
-   machine that way only if the session lets the agent change its own settings; an auto mode session may
-   refuse that, so the script is the dependable way.
+   settings, runs the project's `provision` command, and installs the tools Rail lists that the project's
+   commands name: the scanners, linters and type checkers of its languages, at the versions Rail pins. The
+   result is kept as a snapshot, so later sessions start with everything in place. Without the script, `rail
+   next` asks the agent to run `rail provision` when the project has a `provision` command, since the checks
+   need what it installs. Rail's own hooks reach the machine that way only if the session lets the agent
+   change its own settings; an auto mode session may refuse that, so the script is the dependable way.
 
 `rail doctor` checks all of it and says what is left.
 
@@ -145,6 +146,8 @@ The source only files tickets. The runner above picks them up on its own schedul
 - **Approve or continue:** add the label `rail:go` to the pull request. A comment you leave there reaches
   the agent as your note. Don't merge a contract pull request: it holds only the contract. If you do, Rail
   takes it as your approval and opens a new pull request for the work.
+- **Merge a PERSON ticket:** press the merge button on its pull request once its checks are green. The label
+  `rail:go` merges nothing there, and Rail takes it off. Close the pull request to drop the ticket.
 - **Change a contract:** comment on its pull request. **Reject it:** close the pull request.
 - **Stop a ticket:** add the label `rail:hold` to its pull request. Nothing moves it until you add `rail:go`.
   `rail:needs-you` is the engine's own label: adding or removing it by hand changes nothing.

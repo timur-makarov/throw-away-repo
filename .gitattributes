@@ -1,2 +1,4 @@
 **/*_pb2.py linguist-generated
 **/*_pb2_grpc.py linguist-generated
+tools/report/**/*_pb2.py linguist-generated
+tools/report/**/*_pb2_grpc.py linguist-generated

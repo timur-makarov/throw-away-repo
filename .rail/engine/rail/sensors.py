@@ -1,11 +1,15 @@
 """Sensors: ship steps backed by a tool (rail docs sensors).
 
-A sensor is a `[[sensors]]` entry: a command and the exit codes that mean clean and violations. A violation is one
-line of its output, `path:line: message`. Only a violation on a line the change adds fails the step, so old code
-never fails, and a line git shows as moved is not new. The tool reads its config from the base branch's copy of
-.rail/sensors/, so a ticket can't loosen the sensor of its own ship.
+A sensor is a command and the exit codes that mean clean and violations. A violation is one line of its output,
+`path:line: message`. Only a violation on a line the change adds fails the step, so old code never fails, and a
+line git shows as moved is not new. Rail brings sensors of its own, on in every project: those of
+engine/sensors/sensors.toml, and those of the language profile of each project. A `[[sensors]]` entry of the
+config is the project's own. A project's sensor reads its config from the base branch's copy of .rail/sensors/, so
+a ticket can't loosen the sensor of its own ship.
 """
 
+import fnmatch
+import functools
 import os
 import re
 import tempfile
@@ -16,6 +20,7 @@ from .project import PRODUCT_SPEC
 from .util import could_not_run, match_any, run_shell, tail
 
 FOLDER = ".rail/sensors"
+ENGINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # RAIL_ENGINE: where Rail's own sensors live
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 # path:line: message, as compilers and linters print it; a range (12-18) and a column (12:5) are read too.
 LINE = re.compile(r"^(?P<path>[^\s:][^:]*):(?P<start>\d+)(?:-(?P<end>\d+))?(?::\d+)?:\s*(?P<message>\S.*)$")
@@ -79,16 +84,19 @@ def marked(cwd, path, start, end, cache):
                  if n <= len(lines) and MARK.search(lines[n - 1])), None)
 
 
-def new(project, found, added, cwd, excused=None):
+def new(project, found, added, cwd, excused=None, tests=True):
     """The violations that fail the step: on a line the change adds that git doesn't show as moved, in a file the
     size count would count, with no SENSOR(NN) marker. Those a marker answers go into `excused`, each as (path,
-    start, end, message, the marker's line number, the marker's line)."""
+    start, end, message, the marker's line number, the marker's line). Without `tests`, one in a test file fails
+    nothing."""
     kept, cache = [], {}
     for path, start, end, message in found:
         lines = added.get(path) or {}
         if not any(n in lines and not lines[n] for n in range(start, end + 1)):
             continue
         if os.path.basename(path) in rules.LOCKFILES or match_any(project.config["size"]["exclude"], path):
+            continue
+        if not tests and match_any(project.config["tests"]["paths"], path):
             continue
         mark = marked(cwd, path, start, end, cache)
         if mark:
@@ -121,51 +129,113 @@ def base_files(project):
         yield {"RAIL_SENSORS": folder, "RAIL_MAP": atlas}
 
 
+@functools.lru_cache(maxsize=None)
+def _own_file():
+    import tomllib
+    with open(os.path.join(ENGINE, "sensors", "sensors.toml"), "rb") as f:
+        return tomllib.load(f).get("sensors") or []
+
+
+def merged(own, of_profiles, off):
+    """The sensors of a project: Rail's own, then those of its projects' profiles, less the ids `sensors_off`
+    names and the ids the config's own entries take over; then the config's own."""
+    taken = {s["id"] for s in own}
+    rails = [dict(s) for s in [*_own_file(), *of_profiles]
+             if s["id"] not in taken and not any(fnmatch.fnmatchcase(s["id"], glob) for glob in off)]
+    return rails + list(own)
+
+
+def every(project, ref=None):
+    """Every sensor of the repository."""
+    return list(project.config["sensors"])
+
+
 def due(project, changed):
     """The sensors whose paths the change touches."""
-    return [s for s in project.config["sensors"] if any(match_any(s.get("paths") or ["**"], p) for p in changed)]
+    return [s for s in every(project) if any(match_any(s.get("paths") or ["**"], p) for p in changed)]
 
 
-def step(project, nn, ref, cwd, run, patch_id, changed):
-    """The `sensors` step, last at ship and in CI. Returns whether it passed."""
+def untracked(project, cwd):
+    """{path: {line number: False}} for the files of a worktree that git does not track yet and does not ignore: a
+    change that is not committed has them, and every line of one is new."""
+    found = {}
+    names = gitx.git(["ls-files", "--others", "--exclude-standard", "-z", "--", *PRODUCT_SPEC], cwd, check=False).stdout
+    for path in filter(None, names.split("\0")):
+        try:
+            with open(os.path.join(cwd, path), encoding="utf-8", errors="replace") as f:
+                found[path] = {n: False for n in range(1, len(f.read().splitlines()) + 1)}
+        except OSError:
+            pass
+    return found
+
+
+def check(project, nn, ref, cwd, changed, loose=False):
+    """Runs the sensors the change touches and keeps what fails it. Returns None with no sensor due, else a dict:
+    `passed`; `detail` and `output` when it did not; `status` ("could_not_run" when a tool did not start or crashed);
+    `ms`; `excused`, what a SENSOR(NN) comment answered. With `loose` the change is the worktree as it stands, files
+    git does not track yet included, and `ref` is None."""
     sensors = due(project, changed)
     if not sensors:
-        run.not_run("sensors")  # no receipt at all in a project with no sensor
-        return True
+        return None
     added, kept, excused, ms_all = None, [], [], 0
     with base_files(project) as env:
         for sensor in sensors:
-            code, output, ms = run_shell(sensor["command"], cwd, dict(env, RAIL_TICKET=nn, RAIL_BASE=project.base_ref),
+            # A profile's sensor runs in its project's folder, and names files from there.
+            folder = sensor.get("folder") or ""
+            there = os.path.join(cwd, folder) if folder else cwd
+            if not os.path.isdir(there):
+                continue  # the change removes the project
+            code, output, ms = run_shell(sensor["command"], there,
+                                         dict(env, RAIL_TICKET=nn, RAIL_BASE=project.base_ref, RAIL_ENGINE=ENGINE),
                                          configmod.timeout(project.config, "sensors"))
             ms_all += ms
             if code in (sensor.get("ok_exit") or [0]):
                 continue
             shown = f"$ {sensor['command']}\n{tail(ANSI.sub('', output))}"
             if code is None:
-                return run.record("sensors", False, patch_id, f"{sensor['id']}: timeout", ms_all, output=shown)
+                return {"passed": False, "detail": f"{sensor['id']}: timeout", "output": shown, "ms": ms_all}
             if code not in (sensor.get("violations_exit") or [1]):
                 missing = could_not_run(code)
                 detail = f"{sensor['id']}: {missing or f'exit {code}, which the sensor does not declare'}"
-                return run.record("sensors", False, patch_id, detail, ms_all, status="could_not_run",
-                                  output=shown if missing else f"{shown}\n\n{HELP}")
+                return {"passed": False, "detail": detail, "ms": ms_all, "status": "could_not_run",
+                        "output": shown if missing else f"{shown}\n\n{HELP}"}
             if added is None:
                 added = added_lines(project, ref, cwd)
+                if loose:
+                    added.update(untracked(project, cwd))
             held = []
-            kept += [(sensor, v) for v in new(project, violations(output, cwd), added, cwd, held)]
+            named = sensor.get("named_from", folder) or ""
+            found = [(os.path.normpath(os.path.join(named, path)).replace(os.sep, "/"), start, end, message)
+                     for path, start, end, message in violations(output, os.path.join(cwd, named) if named else cwd)]
+            # A workspace's root and its member may both report a line: once is enough.
+            kept += [(sensor, v) for v in new(project, found, added, cwd, held, sensor.get("tests", True))
+                     if (sensor["id"], v) not in [(s["id"], seen) for s, seen in kept]]
             excused += [{"sensor": sensor["id"], "path": path, "line": start, "message": message, "marker_line": at,
                          "marker": text} for path, start, end, message, at, text in held]
-    # What a SENSOR(NN) comment answered is kept with the step: the triage step asks about each (rail docs triage).
-    more = {"excused": excused} if excused else {}
     if not kept:
-        return run.record("sensors", True, patch_id, None, ms_all, **more)
+        return {"passed": True, "ms": ms_all, "excused": excused}
     ids = list(dict.fromkeys(sensor["id"] for sensor, _ in kept))
     lines = [f"{path}:{start}{'' if end == start else f'-{end}'}: {message}. Sensor {sensor['id']}"
              + (f": {sensor['fix']}" if sensor.get("fix") else "") for sensor, (path, start, end, message) in kept]
     lines.append(f"Each is on a line this change adds. Where a sensor is wrong about a line, say why in a comment on"
                  f" that line or the one above it: SENSOR({nn}): the reason. A run that did not write the change judges the reason"
                  f" before the review, and a reason that does not hold comes back to you.")
-    return run.record("sensors", False, patch_id, f"{len(kept)} violations: {', '.join(ids)}", ms_all,
-                      output="\n".join(lines), **more)
+    return {"passed": False, "detail": f"{len(kept)} violations: {', '.join(ids)}", "output": "\n".join(lines),
+            "ms": ms_all, "excused": excused}
+
+
+def step(project, nn, ref, cwd, run, patch_id, changed):
+    """The `sensors` step, last at ship and in CI. Returns whether it passed."""
+    found = check(project, nn, ref, cwd, changed)
+    if found is None:
+        run.not_run("sensors")  # no receipt at all in a project with no sensor
+        return True
+    # What a SENSOR(NN) comment answered is kept with the step: the triage step asks about each (rail docs triage).
+    more = {"excused": found["excused"]} if found.get("excused") else {}
+    if found.get("status"):
+        more["status"] = found["status"]
+    return run.record("sensors", found["passed"], patch_id, found.get("detail"), found["ms"],
+                      **({"output": found["output"]} if found.get("output") else {}), **more)
 
 
 def markers(project, ref, cwd=None):
@@ -179,6 +249,8 @@ def tools(project):
     found = {}
     for sensor in project.config["sensors"]:
         words = [w for w in re.split(r"\s+", sensor["command"].strip()) if w and "=" not in w.split("/")[0]]
-        if words:
+        if sensor.get("tools"):
+            found[sensor["id"]] = sensor["tools"][0]  # one of Rail's own names what its script starts
+        elif words:
             found[sensor["id"]] = words[0].strip("\"'")
     return found

@@ -72,3 +72,16 @@ files = "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
 forbid = ["@ts-expect-error", "@ts-nocheck", "oxlint-disable", "biome-ignore", ".only("]
 fix = "Fix the cause instead of silencing the check."
 why = "the TypeScript profile: a type error or lint silenced, or a focused test (.only) that skips the rest"
+
+# The profile's sensor (rail docs sensors): what `verify` does not ask of old code and a change should not add. It
+# runs in each project's folder with the oxlint of Rail's list and Rail's own settings, never the project's: an
+# unused variable or import, an empty block, a `@ts-ignore`. Left out after the run on past commits
+# (tests/past_commits.py): `any` and the non-null assertion, which one project's merged commits added in every
+# fifth and every seventh change.
+[[sensors]]
+id = "typescript-lint"
+command = 'oxlint -c "$RAIL_ENGINE/sensors/oxlint.json" --disable-nested-config --format unix .'
+tools = ["oxlint"]
+tests = false
+# Not tested with a model run: the `fix` line, which the worker reads when the sensor fails its ship.
+fix = "Remove what is unused, and handle the case the empty block or the comment hides."

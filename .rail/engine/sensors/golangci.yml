@@ -1,0 +1,29 @@
+# What Rail's Go sensor asks of new lines (rail docs sensors). The project's own .golangci.yml is not read.
+version: "2"
+run:
+  tests: false
+  relative-path-mode: wd   # name files from the folder it runs in, not from this file's
+linters:
+  default: none
+  enable:
+    - unused
+    - unparam
+    - errcheck
+    - forcetypeassert
+  settings:
+    errcheck:
+      # Writes to a buffer or a terminal, whose error nobody can act on.
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+output:
+  show-stats: false
+  formats:
+    text:
+      path: stdout
+      print-issued-lines: false
+      colors: false

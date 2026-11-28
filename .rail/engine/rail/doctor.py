@@ -112,9 +112,11 @@ def checks(project):
     from . import sensors
     tools = sensors.tools(project)
     if tools:
-        gone = [f"{tool} (sensor {name})" for name, tool in tools.items() if not shutil.which(tool)]
+        from . import toolbox
+        gone = [f"{tool} (sensor {name})" for name, tool in tools.items() if not toolbox.which(tool)]
         found.append(("sensors", not gone, f"the tools of the {len(tools)} sensors are on this machine" if not gone else
                       f"not on this machine: {', '.join(gone)}; a sensor whose tool is missing can't run at ship"))
+    found += listed_tools(project)
     from . import tools as toolsmod
     found += toolsmod.doctor(project)
     found += toolsmod.doctor_workflows(project)
@@ -160,6 +162,32 @@ def checks(project):
                 found.append((name, passed, detail))
             if found[-1][0] != "gh":  # gh reads the repository
                 found += toolsmod.github_checks(project, repo)
+    return found
+
+
+def listed_tools(project):
+    """The tools the repository's commands name (rail docs languages): those Rail lists and installs, and the
+    toolchains it does not."""
+    from . import toolbox
+    try:
+        names, gone, chains = toolbox.needed(project), toolbox.missing(project), toolbox.toolchains(project)
+        own = toolbox.own(project)
+    except Exception as e:
+        return [("tools", False, f"the list of tools can't be read: {e}")]
+    found = []
+    if names:
+        found.append(("tools", not gone, f"on this machine: {', '.join(names)}" if not gone else
+                      f"not on this machine: {toolbox.versioned(gone)}. Rail installs them into {toolbox.bin_dir()}"
+                      " when a ticket is claimed or shipped; rail provision does it now"))
+    if chains:
+        found.append(("toolchains", False, "; ".join(f"{program} is not on this machine: install {what}"
+                                                     for program, what in chains.items())
+                      + ". Rail installs no toolchain"))
+    if own:
+        found.append(("project tools", False, "; ".join(
+            f"project {name} runs {tool} from its own dependencies, and it is neither among them nor on this"
+            f" machine: {add}" for name, tool, add in own) + ". Rail installs no tool that has to stand beside a"
+            " project's code"))
     return found
 
 
