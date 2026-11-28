@@ -55,14 +55,23 @@ flake, or a race the change brought in (`rail docs retries`).
 
 **Sensor markers.** A `SENSOR(NN): why` comment tells a sensor that its violation on that line is wrong or
 accepted (`rail docs sensors`). The brief of the review and of the security seat lists each marker the change
-adds under "Sensor markers this change adds", and asks for the reason to be judged.
+adds under "Sensor markers this change adds", and asks for the reason to be judged. Before the review, the
+triage question `sensor-exempt` has already asked a fresh run whether each reason holds (`rail docs triage`).
+
+**Changes to what checks the change.** A change can edit the things that judge it. The brief of the review
+and of the security seat lists them under "Changes to what checks this change": each changed file that matches
+`[tests] paths`, with whether the base branch had it; each changed `REVIEW.md` (the guidance in the brief is
+the base's, so the reviewer of the ticket that changes it is the one who sees the change); what the checks did
+with the base's version of the edited tests (the `base_tests` event); and how the triage step's `old-test`
+question was answered (`rail docs triage`). These go to the reviewer and not to a person's "Read these" list: a
+changed test can be undone. The section's wording has not been tested with a model run.
 
 **When the checks can't show the work.** When every `Check:` line already passed on the base branch before
 the work began (the `base_checks` event, `rail docs loop`), the review run's brief says so, and asks the
 reviewer to look at whether the change is tested.
 
 **After an amend nobody approved.** When `rail amend` changed the Done Contract or the scope after the ticket was
-first accepted, and no person approved it (an AUTO ticket), the review run's brief also holds the contract as first
+first accepted, and no person approved it (any ticket but one whose kind `approve_contract` names), the review run's brief also holds the contract as first
 accepted: its `Check:` lines and its scope. The reviewer blocks when the amend dropped or weakened a check so that a
 fault now passes, and lets an amend that corrects a wrong check go.
 
@@ -88,9 +97,9 @@ rail answer NN F3 parked "a real problem this change didn't cause"
 You can't decline or park a blocking finding: either answer disputes it, and a fresh refuter decides at the
 next `advance`. The refuter's brief has the location, the claim and the evidence, and leaves your argument out. It works in
 the ticket's worktree, so the argument is in the journal there if it looks; make the code show your point. It dismisses
-the finding, parks it (the problem is real, but this change didn't cause it), or upholds it. If it upholds
-the finding and you still can't fix it, a person decides, with `rail answer NN F1 declined "why" --owner`
-or `rail answer NN F1 parked "why" --owner`.
+the finding, parks it (the problem is real, but this change didn't cause it), or upholds it. An upheld finding stands, on a PERSON ticket too: fix it. Disputing it again is refused. A person may
+still decide one, with `rail answer NN F1 declined "why" --owner` or `rail answer NN F1 parked "why" --owner`,
+and no wait asks them to.
 
 When you fix a finding, `advance` ships the fix and reviews the whole change again. A finding marked fixed
 counts only once a later run doesn't repeat it.
@@ -98,7 +107,8 @@ counts only once a later run doesn't repeat it.
 ## PERSON tickets
 
 A PERSON ticket adds a security seat: a second run whose brief asks only about security. Each blocking
-finding it reports goes to a refuter at once. A person merges a PERSON ticket.
+finding it reports goes to a refuter at once. A person merges a PERSON ticket, and that merge is the one act
+it takes (`rail docs kinds`).
 
 **The reviewer lists what a revert doesn't undo.** A review or security run returns `kinds`: each thing in the
 change of a kind in `rail docs kinds`, as `{kind, file, line, why}`, on every ticket. The engine checks each

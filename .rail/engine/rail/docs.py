@@ -17,14 +17,19 @@ DOCS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
 READERS = {
     "base_branch": "claim, ship, CI and the merge: the branch tickets start from and merge into",
     "person_paths": "add and amend (matched against scope_paths) and ship (changed files): the kind `controls`, so a"
-                    " ticket that touches one is PERSON: a person approves its contract and merges it",
+                    " ticket that touches one is PERSON: a person merges it",
+    "approve_contract": "add, next and amend: kind ids (rail docs kinds). A PERSON ticket that holds one waits for a"
+                        " person's approval of its contract before the build, and of each amend of it. Empty: the"
+                        " engine accepts every contract, and a person acts once on a PERSON ticket, at the merge",
     "migration_paths": "add, amend and ship: the kind `data-loss`, PERSON as well; tickets touching them need"
                        " reversibility and rollback",
     **{f"kinds.{kind}": f"add, amend and ship: paths that hold the kind `{kind}` (rail docs kinds); a ticket whose"
                         f" scope or changed files match one is PERSON" for kind in KINDS},
-    "commands.setup": "the claim: runs in each new ticket worktree, with RAIL_TICKET set; rail adopt: runs in the"
+    "commands.setup": "the claim: runs in each new ticket worktree at the repository's root, with RAIL_TICKET set,"
+                      " after the setup of each project the ticket's scope reaches; rail adopt: runs in the"
                       " throwaway worktrees on the base and the branch before its checks",
-    "commands.verify": "ship and CI: the whole project's checks, scanners included",
+    "commands.verify": "ship and CI: checks of the whole repository, run at its root on every change after the"
+                       " verify of each project the change reaches (rail docs languages)",
     "commands.provision": "rail provision, next in a cloud session, and CI: installs what the machine lacks, once"
                           " per machine, as root. Never run on a person's own machine",
     "commands.timeout_secs": "every command: setup, verify, provision, each check, each review run, each source's"
@@ -64,9 +69,10 @@ READERS = {
                      " model:effort, one rung per failed attempt at the step the ticket is failing. Empty names none",
     "worker.person_ladder": "next, advance and work: the same ladder for a PERSON ticket, which starts higher",
     "worker.contract": "next and work: the model:effort the task that writes a ticket's contract (TICKET_LINT), the"
-                       " task that files a sweep's tickets (SWEEP_TICKETS) and the task that decides on a dropped"
-                       " `after` (AFTER_DROPPED) name. An AUTO contract is accepted with nobody looking, so it gets a"
-                       " stronger model. Empty: the ladder's",
+                       " task that files a sweep's tickets (SWEEP_TICKETS), the task that decides on a dropped"
+                       " `after` (AFTER_DROPPED) and the tasks the diagnosis of a stuck ticket gives the contract"
+                       " writer (STUCK_CONTRACT, STUCK_SPLIT) name; the diagnosis itself runs on its model. A"
+                       " contract is accepted with nobody looking, so it gets a stronger model. Empty: the ladder's",
     "worker.command": "work: the worker, run in the answer's cwd with the brief on stdin and RAIL_TICKET, RAIL_MODEL,"
                       " RAIL_EFFORT, RAIL_SESSION (a session to resume, or empty), ANTHROPIC_MODEL and RAIL_WORKER=1"
                       " set. The engine reads total_cost_usd, session_id, num_turns and subtype from its last JSON"
@@ -83,27 +89,49 @@ READERS = {
     "sweep.after": "next: changes merged with no review (tickets inside review.skip_paths, and commits with no"
                    " ticket) since the last sweep before one is offered",
     "sweep.every": "next: tickets merged since the last sweep, reviewed or not, before one is offered; it then"
-                   " gathers the findings reviewers parked and the checks they proposed. 0 switches this off",
+                   " reads the areas they changed and gathers what the tickets left behind. 0 switches this off",
     "stats.held_days": "stats: the days a merged ticket must have been on the base branch before it can count as"
                        " held (not reverted, and named in no later ticket's caused_by)",
     "map.depth": "doc-lint: the directory depth ## Areas must cover",
     "map.ignore": "doc-lint: directories that need no ## Areas row",
-    "tests.paths": "nothing yet: globs of the files that hold tests and their runner's settings, which rail init"
-                   " writes from the language profiles it finds (rail docs languages)",
+    "triage.command": "advance: the command of a triage run, started in the ticket's worktree with the question's"
+                      " brief on stdin, RAIL_REVIEW_PROMPT (the path of the triage prompt), RAIL_REVIEW_SCHEMA (the"
+                      " path of the schema its JSON answer must match) and RAIL_TRIAGE (the question's type) set."
+                      " Empty: review.command (rail docs triage)",
+    "triage.model": "advance: the model a triage run is on. Empty: review.model",
+    "tests.paths": "ship and the review: globs of the files that hold tests and their runner's settings, besides the"
+                   " ones the profile of each project found names (rail docs languages). When a change edits,"
+                   " deletes or renames one the base branch has, ship runs verify and each Check: line once more"
+                   " with the base's version, and a command that then fails raises the old-test question (rail docs"
+                   " triage). The reviewer's brief lists the changed ones. Empty switches both off",
     "rules": "ship and CI: structure rules on added lines and files (rail docs rules)",
     "sensors": "ship and CI, last: each entry runs a tool when the change touches its paths, and a line of its output"
                " on a line the change adds fails the step (rail docs sensors)",
+    "product.start": "ship and CI, the product step, and doctor: starts the product in the ticket's worktree and"
+                     " returns, with RAIL_TICKET set so that two tickets take a port and a database each (rail docs"
+                     " product). Empty: nothing is started",
+    "product.ready": "ship and CI, the product step: exits 0 once the product answers, and changes nothing; run"
+                     " every half second until it does",
+    "product.seed": "ship and CI, the product step: loads test data and the test identity from files in the"
+                    " repository, once the product is ready",
+    "product.stop": "ship and CI, the product step: stops what start started; run whatever failed",
+    "product.ready_secs": "ship and CI, the product step: the seconds ready may take before the product counts as"
+                          " not started",
+    "surfaces": "ship and CI, the product step, and doctor: each [[surfaces]] entry is one way users reach the"
+                " product: its name, its kind, the projects whose change reaches it, and the script that drives it"
+                " (rail docs product)",
     "init.skill_dirs": "init: the folders, from the repository root, that rail init writes the skills to. An agent"
                        " other than Claude Code reads SKILL.md files from a folder of its own: add it, and run rail"
                        " init again. The [guides] pages that are skills name the first",
-    "init.other_manifests": "init, doctor and the sweep: globs of tracked manifests that mark no code of the project's"
-                            " own, such as a package.json kept for a formatter. Any other manifest of Python,"
-                            " TypeScript, Rust or Go needs a [[profiles]] entry that covers it (rail docs languages)",
+    "init.other_manifests": "every command that works out the projects: globs of tracked manifests that mark no"
+                            " project, such as a package.json kept for a formatter. Any other manifest of Python,"
+                            " TypeScript, Rust or Go marks one (rail docs languages)",
     "tools": "next, advance, review and doctor: a [tools.NAME] table for each thing the work reaches outside the"
              " repository, listed in the briefs; a ticket is not claimed while a name in its `env` is not set, and"
              " only the key of a tool with `ci = true` may be in a ticket branch's reach (rail docs tools)",
-    "profiles": "nothing yet: the language profiles rail init found, each a name and the paths that hold its files"
-                " (rail docs languages)",
+    "projects": "the claim, ship, CI, adopt and doctor: each [[projects]] entry changes a project Rail found from a"
+                " tracked manifest, by its name, or declares one no manifest marks: the paths that hold its files,"
+                " its setup and verify commands, and the projects it uses (rail docs languages)",
     "guides.start": "next and advance: the page whose text a ticket's first IMPLEMENT brief carries, once per"
                     " ticket. Each guides key is a path from the repository root, optionally followed by #Heading"
                     " for each section to take, or empty for none; a config with no [guides] table adds none"

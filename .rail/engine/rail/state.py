@@ -5,11 +5,11 @@ import os
 from . import gitx
 from .project import NON_PRODUCT, ticket_path
 from .ticket import KINDS, TIERS, Ticket, highest, lint
-from .util import globs_overlap, match_any, minutes_since
+from .util import family, globs_overlap, match_any, minutes_since
 
 OPEN = ("implementing", "reviewing", "in-ci", "merge-ready")  # claimed and not finished
 SHIP_STEPS = ("rebase", "ticket-lint", "assumptions", "scope", "change", "rules", "migration", "size", "doc-lint", "verify",
-              "checks", "sensors")
+              "checks", "sensors", "product")
 
 
 def kind_paths(config):
@@ -34,10 +34,20 @@ def floor(project, scope):
         project._tracked = listing.stdout.splitlines()
 
     inside = [f for f in project._tracked if match_any(scope, f)]
+    origins = getattr(project, "origins", {})
+
+    def could(s, g):
+        # A glob a profile brought is its own glob under one project's path (api/** and **/alembic/versions/** give
+        # api/**/alembic/versions/**), and the text of that would match every scope under the path: the scope is
+        # held against the two parts instead.
+        if g in origins:
+            path, glob = origins[g]
+            return globs_overlap(s, path) and globs_overlap(s, glob)
+        return globs_overlap(s, g)
 
     def hit(globs):
         path = next((f for f in inside if match_any(globs, f)), None)
-        return path or next((s for s in scope for g in globs if globs_overlap(s, g)), None)
+        return path or next((s for s in scope for g in globs if could(s, g)), None)
 
     found = [(kind, path, key) for kind, globs, key in kind_paths(project.config) if (path := hit(globs))]
     return ("PERSON" if found else "AUTO"), found
@@ -87,6 +97,7 @@ class Facts:
         self.after_dropped = []
         self.overlaps = []
         self.open_assumptions = []
+        self.open_questions = []
         from .review import Ledger, load_doc
         self.ledger = Ledger(t.events, load_doc(t.review_text, t.id))
         self._budgets(project, t.events)
@@ -97,6 +108,8 @@ class Facts:
         self.merge_note = project.cache_read("merge", t.id)
         self.red_base = None
         self.sweep = bool(self.ticket) and (self.ticket.get("external_id") or "").startswith("sweep#")
+        # The ticket the engine files to ask about the folders inside no project: its ship is all there is to it.
+        self.asks_coverage = bool(self.ticket) and (self.ticket.get("external_id") or "").startswith("coverage#")
         # A sweep is done once its review run is stored, or once its harvest step passed when nothing needed one.
         harvest = [e for e in t.events if e.get("event") == "step" and e.get("step") == "harvest"
                    and e.get("result") == "pass"]
@@ -111,19 +124,34 @@ class Facts:
             self.tier = highest(author, floor(project, self.ticket.scope)[0])
         else:
             self.tier = author
-        self.auto = self.tier == "AUTO"  # the engine accepts its contract and merges it; a person does both for PERSON
+        self.auto = self.tier == "AUTO"  # the engine merges it; a person merges a PERSON ticket
+        # A person approves the contract before the build only for a kind the project names in approve_contract.
+        self.kinds = list(dict.fromkeys(
+            (ticket_kinds(project, self.ticket) if self.ticket and not self.ticket.errors else [])
+            + list((self.accepted or {}).get("kinds") or [])
+            + [k for e in t.events if e.get("event") == "tier_raised" for k in (e.get("kinds") or [e.get("kind")]) if k]))
+        self.approve_first = not self.auto and any(k in project.config["approve_contract"] for k in self.kinds)
         # A pull request is opened at the claim, or at add for a PERSON ticket's contract: only then is one that the
         # list of the newest pull requests lacks worth a call of its own.
-        self.pr = self.forge.pr(t.name, expected=bool(claims) or not self.auto) if self.forge and t.name else None
+        self.pr = self.forge.pr(t.name, expected=bool(claims) or self.approve_first) if self.forge and t.name else None
         if self.forge and not t.name and t.on_base:
             # Its branch is gone. Only a merged pull request from that branch shows the ticket reached the base
             # branch by its own pull request, and not inside another ticket's merge.
             self.pr = self.forge.merged_from(t.id)
         self.labels = self.forge.labels(self.pr) if self.pr else set()
+        # A person's mark that rail next takes this ticket before the others: the line in the ticket, or the label on
+        # its pull request. The label on the issue a ticket came from is read where the order is made (cli.first_ids).
+        self.first = (bool(self.ticket) and self.ticket.get("priority") == "first") or "rail:first" in self.labels
         self.stopped = self._stop()
         self.tools_missing = project.tools_missing()
         self.revert = self._revert(project)
         self._needs_review = None
+        # A triage answer that holds the ticket for a person, and after the person's act the engine's part of it.
+        from .triage import waiting
+        held, where = waiting(t.events)
+        self.triage_wait = held if where == "wait" else None
+        self.restart_due = held if where == "restart" else None
+        self._diagnosis(project)
         self.state = self._state()
 
     def _revert(self, project):
@@ -156,6 +184,26 @@ class Facts:
                 return stop
         return None
 
+    def _diagnosis(self, project):
+        """The one diagnosis a ticket gets at its retry cap (rail docs retries). `diagnose_due`: the cap is reached and
+        the question has no answer yet; two runs that gave none count as `cannot-tell`. `diagnosed`: its answer, while
+        what the answer leads to is still to do, which is until something gives the ticket a fresh budget. A ticket
+        that reaches the cap again after that is handled as one with no diagnosis."""
+        from . import triage
+        q = self.diagnosis = triage.diagnosis(self.t.events)
+        answer = q["answer"] if q else None
+        self.diagnose_due = bool(self.capped) and bool(triage.command(project)[0]) and not answer and not (
+            q and q["runs_without_answer"] >= triage.STUCK_RUNS)
+        self.diagnosed = (answer["answer"] if answer and self.capped and answer["at_index"] > self.fresh_at
+                          and triage.diagnosed(q) else None)
+        if self.diagnosed == "approach" and not self.restart_due:
+            self.restart_due = q  # the branch starts again from the base, with no person
+        if self.diagnosed == "machine" and not self.machine_stuck:
+            step = self.capped[0]
+            last = [e for e in self.t.events if e.get("event") == "step" and e.get("step") == step
+                    and e.get("result") == "fail"]
+            self.machine_stuck = (last[-1] if last else {"step": step}, self.attempts.get(step, 0))
+
     def _budgets(self, project, events):
         """Retry budgets and the waits derived from the journal. A step is stuck when it fails the same way
         retry.budget times in a row; whatever the failures, retry.cap of them since it last passed wait for a person."""
@@ -174,6 +222,8 @@ class Facts:
                 faults.pop(passed, None)
 
         accepted_at = amended_at = shipped_at = continued_at = -1
+        fresh = -1       # where the budget and cap last started again: a person's act, or a diagnosis's remedy
+        remedy = None    # the answer of the diagnosis of a stuck ticket, until what it leads to is done
         self.amend_reason = ""
         spent = {}  # what the ticket's runs reported they cost since a person last acted, by what ran
         for i, e in enumerate(events):
@@ -185,9 +235,17 @@ class Facts:
             if passed is not None and not (kind == "step" and e.get("step") == passed):
                 settle()
                 passed = None
+            if kind == "answered" and e.get("type") == "stuck" and e.get("evidence_ok") is not False:
+                remedy = e.get("answer")
+            if (kind == "amended" and remedy == "contract") or (kind == "restarted" and e.get("type") == "stuck"):
+                # What the diagnosis of a stuck ticket led to is done, the amended contract or the branch started
+                # again: a fresh budget and a fresh cap, with no person. What the runs cost still counts.
+                attempts, same, seen, consulted, remedy, fresh = {}, {}, {}, {}, None, i
+                faults.clear()
             if kind == "continued" or (kind == "accepted" and e.get("by") == "person"):
                 # A person's act gives a fresh budget and a fresh cap, whether it continues a wait or approves.
                 attempts, same, seen, consulted, since = {}, {}, {}, {}, i
+                fresh = i
                 spent = {}
                 faults.clear()
                 if kind == "accepted":
@@ -200,7 +258,7 @@ class Facts:
                     passed = step
                 else:
                     passed = None
-                if (e.get("result") != "pass" and e.get("counted") is False and step in SHIP_STEPS
+                if (e.get("result") != "pass" and e.get("counted") is False and family(step) in SHIP_STEPS
                         and (e.get("status") == "could_not_run" or e.get("tools_down"))):
                     # The machine's failure, not the change's: a program the shell could not start, or a declared
                     # tool out of reach. It spends no attempt; the same one twice in a row waits for a person.
@@ -229,6 +287,7 @@ class Facts:
             elif kind == "shipped":
                 shipped_at = i
         settle()
+        self.fresh_at = fresh
         self.consults = sum(1 for e in events if e.get("event") == "consulted")
         pack = os.path.join(project.root, ".rail", "packs", "consult", "bin", "consult")
         can_consult = os.path.exists(pack) and self.consults < 3
@@ -250,9 +309,12 @@ class Facts:
         self.advised = [s for s, n in consulted.items() if n == 0]  # consult advised, and no attempt followed yet
         self.consult_due = next((s for s, n in same.items() if n >= budget and s not in consulted and can_consult
                                  and s not in self.capped_why), None)
-        runs = [e for e in events[since:] if e.get("event") == "step" and e.get("step") in ("review", "security", "refuter")]
-        # Two review runs in a row with no verdict, timed out or with invalid output: neither counts against the author.
+        runs = [e for e in events[since:] if e.get("event") == "step"
+                and e.get("step") in ("review", "security", "refuter", "triage")]
+        # Two review or triage runs in a row with no verdict, timed out or with invalid output: neither counts
+        # against the author. `stuck_run` names the step of the last one.
         self.stuck_review = len(runs) >= 2 and all(e.get("counted") is False for e in runs[-2:])
+        self.stuck_run = runs[-1].get("step") if self.stuck_review else None
         self.spent_by = {what: round(usd, 4) for what, usd in spent.items()}
         self.spent = round(sum(spent.values()), 4)
         limit = project.config["worker"]["ticket_usd"]
@@ -362,13 +424,17 @@ class Facts:
                 with open(copy) as f:
                     self.open_assumptions = Ticket(f.read()).open_assumptions()
         steps = [e for e in t.events if e.get("event") == "step"]
-        setups = [e for e in steps if e.get("step") == "setup"]
+        setups = [e for e in steps if family(e.get("step")) == "setup"]
         if setups and setups[-1].get("result") == "fail":
             self.setup_failed = setups[-1]
-        # The last word on the current patch: a shipped event, a split offered, or a ship step that failed.
-        verdicts = [e for e in t.events if e.get("patch_id") == self.patch_id and (
+        # The last word on the current patch: a shipped event, a split offered, a ship step that failed, or a triage
+        # answer that stops the change (a triage run with no answer is not the change's failure).
+        # A branch the engine started again from the base has nothing of the old one's work: what was said of a patch
+        # there says nothing of this one, even where the two are the same, such as no change at all.
+        again = max((i for i, e in enumerate(t.events) if e.get("event") == "restarted"), default=-1)
+        verdicts = [e for e in t.events[again + 1:] if e.get("patch_id") == self.patch_id and (
             e.get("event") in ("shipped", "split_offered") or (e.get("event") == "step" and e.get("result") == "fail"
-                                                              and e.get("step") in SHIP_STEPS))]
+                                                              and (family(e.get("step")) in SHIP_STEPS or _stops(e))))]
         if verdicts and verdicts[-1].get("event") == "shipped":
             self.shipped = verdicts[-1]
         elif verdicts and verdicts[-1].get("event") == "split_offered":
@@ -395,11 +461,21 @@ class Facts:
                 self.ci, self.ci_failing = self.forge.checks(tip)
             if self.conflict or self.ci == "red":
                 return "implementing"  # a red required check or a conflict with base returns the ticket
+        # A question the engine raised about this patch comes before any review of it.
+        from .triage import open_questions
+        self.open_questions = open_questions(t.events, self.patch_id)
+        if self.open_questions:
+            return "reviewing"
         if self.needs_review and not self.ledger.complete(self.patch_id, self.tier):
             return "reviewing"
         if project.remote and (self.behind or not (self.pr_open and self.pushed and self.ci == "green")):
             return "in-ci"  # also green and behind its base: GitHub refuses that merge, so it is rebased first
         return "merge-ready"
+
+
+def _stops(e):
+    """A `triage` step that failed because the answer stops the change."""
+    return e.get("step") == "triage" and e.get("status") == "ran" and e.get("counted", True)
 
 
 def derive(project, tickets):

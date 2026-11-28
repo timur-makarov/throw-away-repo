@@ -11,9 +11,10 @@ import subprocess
 import sys
 
 from . import areas, gitx, guard, hooks, history, rules, steps, tools
-from .project import Project, event, events_path, ticket_path
+from .project import NON_PRODUCT, Project, event, events_path, started_again, ticket_path
 from .state import OPEN, derive, floor, ticket_kinds
-from .table import TRANSITIONS, WAIT_KINDS, first_match
+from .table import TRANSITIONS, WAIT_KINDS, adopted_line, end_with, first_match
+from .table import render as render_brief
 from .ticket import TIERS, Ticket, branch_name, highest, lint, rank, with_field, with_id, with_tier
 from .forge import ENGINE_MARK, TRUSTED, ForgeError, RateLimited
 from .hidden import strip_hidden
@@ -86,13 +87,18 @@ def day_budget(project, tickets):
                                  " after that."})
 
 
+# The agent tasks that are the contract writer's.
+CONTRACT_WORK = ("TICKET_LINT", "SWEEP_TICKETS", "AFTER_DROPPED", "STUCK_CONTRACT", "STUCK_SPLIT")
+
+
 def worker(f, action, code=None):
     """The model and effort an agent_task for a ticket's work names: the tier's ladder, one rung per failed attempt at
     the step the ticket is failing, capped at the last rung. Writing a contract (TICKET_LINT), filing a sweep's
-    tickets (SWEEP_TICKETS) and deciding on a dropped `after` (AFTER_DROPPED) name worker.contract when it is set.
+    tickets (SWEEP_TICKETS), deciding on a dropped `after` (AFTER_DROPPED) and what the diagnosis of a stuck ticket
+    asks of the contract (STUCK_CONTRACT, STUCK_SPLIT) name worker.contract when it is set.
     `rail work` starts [worker] command on them; a session a person drives may ignore them."""
     ladder = f.project.config["worker"]["person_ladder" if f.tier == "PERSON" else "ladder"]
-    if code in ("TICKET_LINT", "SWEEP_TICKETS", "AFTER_DROPPED") and f.project.config["worker"]["contract"]:
+    if code in CONTRACT_WORK and f.project.config["worker"]["contract"]:
         ladder = [f.project.config["worker"]["contract"]]
     if action.get("kind") == "agent_task" and ladder:
         model, _, effort = ladder[min(f.attempts.get(f.failing, 0), len(ladder) - 1)].rpartition(":")
@@ -114,6 +120,8 @@ def guide(project, code, action, f=None):
     from . import docs
 
     situation = GUIDED.get(code)
+    if code == "TICKET_LINT" and f and f.ticket and (f.ticket.get("external_id") or "").startswith("coverage:"):
+        situation = "setup"  # the contract of a ticket that covers a folder is a set of checks to choose
     path = project.config["guides"][situation] if situation else ""
     given = {e.get("situation") for e in f.t.events if e.get("event") == "guided"} if f else set()
     if not path or (situation == "start" and "start" in given) or (
@@ -122,7 +130,7 @@ def guide(project, code, action, f=None):
     text = docs.read_part(path, f.t.worktree if f and f.t.worktree else project.root)
     if not text:
         return None
-    action["brief"] += "\n\n" + text
+    end_with(code, action, "guide", text)
     if f and situation not in given and not f.rebasing:  # mid-rebase the engine writes nothing to the ticket
         ensure_local(project, f.t)
         project.append_events(f.t, [event(f.id, "guided", situation=situation, path=path)], f"guide: {situation}")
@@ -282,6 +290,55 @@ def restart_on_base(project, f, run):
                              f" (git rebase --onto {project.base} {merged_head[:12]}), then run: rail next")
 
 
+def restart_branch(project, f, run):
+    """Start the ticket's branch again from the base branch, under a new name. Either the old branch's commits hold a
+    secret, and the secret scan reads every commit of a branch, so it would fail there for good; or the diagnosis of
+    a stuck ticket judged that its attempts share a mistake. The new branch has one commit on the base's tip, with
+    the ticket and its journal as the old branch had them; none of the work comes along, since the work is where the
+    secret or the mistake is. The old branch and its pull request are closed."""
+    t, q = f.t, f.restart_due
+    ensure_local(project, t)
+    root, old, old_remote = project.root, t.branch, t.remote_branch
+    old_tip, base_tip = gitx.rev(t.ref, root), gitx.rev(project.base_ref, root)
+    taken = {line.rsplit("/", 1)[-1] for line in gitx.out(["for-each-ref", "--format=%(refname)"], root).splitlines()}
+    name = started_again(old)
+    while name in taken:
+        name = started_again(name)
+    # What the branch added under .rail/tickets and .rail/journal, and nothing the base has changed since.
+    fork = gitx.out(["merge-base", base_tip, old_tip], root).strip()
+    kept = gitx.out(["diff", "--name-only", "--diff-filter=AM", fork, old_tip, "--", *NON_PRODUCT], root).splitlines()
+    blobs = gitx.read_blobs([f"{old_tip}:{path}" for path in kept], root)
+    commit = gitx.commit_files(root, base_tip, {path: blobs[f"{old_tip}:{path}"] or "" for path in kept},
+                               f"{t.id}: start again from {project.base}")
+    gitx.update_ref(root, f"refs/heads/{name}", commit, None)
+    if t.worktree:
+        if gitx.dirty(t.worktree):
+            # Work nobody committed stays on this machine, out of the new branch: it may hold the secret too, or the
+            # mistake the attempts shared.
+            gitx.git(["stash", "push", "--quiet", "--include-untracked", "-m",
+                      f"rail: ticket {t.id} before its branch was started again"], t.worktree, check=False)
+        gitx.git(["checkout", "--quiet", "--force", name], t.worktree)
+    gitx.git(["branch", "-D", old], root, check=False)
+    fact, stuck = q.get("fact") or {}, q["type"] == "stuck"
+    note = (q.get("answer") or {}).get("evidence") if stuck else None
+    record = event(t.id, "restarted", question=q["id"], type=q["type"], branch=old, to=name,
+                   **{key: fact[key] for key in ("rule", "file") if fact.get(key)}, **({"note": note} if note else {}))
+    t.branch, t.ref, t.remote_branch = name, f"refs/heads/{name}", None
+    project.append_events(t, [record], f"start again from {project.base}")
+    if f.pr_open:
+        why = ("its attempts here kept failing, and a diagnosis judged that they share a mistake" if stuck else
+               "this branch's commits hold a secret a person has rotated")
+        project.forge.comment(f.pr["number"], f"Ticket {t.id} goes on, on the branch `{name}`: {why}, so the work starts"
+                                              f" again from `{project.base}`.\n{ENGINE_MARK}")
+        project.forge.update_pr(f.pr["number"], state="closed")
+    if old_remote and project.remote and project.online and not cloud():
+        # Not from a cloud session, whose git access can't delete a branch: there the old branch stays on the
+        # remote, closed, and the engine reads the new one.
+        gitx.push(root, project.remote, f":refs/heads/{old_remote}")
+    run.steps.append({"step": "restart", "status": "ran", "result": "pass", "detail": f"{old} -> {name}"})
+    return True
+
+
 def ensure_pr(project, f, receipts):
     """Every wait after add has a PR to label: a contract PR at add for a PERSON ticket, and a PR at claim for
     an AUTO one."""
@@ -292,8 +349,8 @@ def ensure_pr(project, f, receipts):
             f"refs/remotes/{project.remote}/{t.name}", project.root):
         return f.pr
     if f.state == "new":
-        if f.lint_errors or f.auto:
-            return None
+        if f.lint_errors or not f.approve_first:
+            return None  # only a contract a person approves before the build has a pull request of its own
         title, body = contract_pr(f)
     elif f.state in OPEN:
         title = f"{t.id}: {f.ticket.title}"
@@ -381,6 +438,26 @@ def transition(project, f, code):
                     " should the agent proceed, change its approach, or stop and ask a person?")
         consult.ask(project, f, "retry_cap", f.consult_due, question, last[-1].get("detail", "") if last else "", run)
         commit(project, f, run, "consult")
+    elif code == "RESTART":
+        restart_branch(project, f, run)
+    elif code == "DIAGNOSE":
+        # One run that did not write the change says why the ticket is stuck, before it is dropped or waits.
+        from . import triage
+        from .table import stuck_reason
+        ensure_local(project, t)
+        q = f.diagnosis
+        if not q:
+            record = triage.raise_stuck(f, stuck_reason(f)[0], list(f.capped))
+            run.events.append(record)
+            q = dict(record, answers=[], answer=None)
+        # The run's worktree is put back as the branch has it afterwards: work nobody committed is kept aside.
+        aside = bool(gitx.dirty(t.worktree, exclude=[".rail/journal"])) and gitx.git(
+            ["stash", "push", "--quiet", "--include-untracked", "-m", f"rail: ticket {t.id} during its diagnosis"],
+            t.worktree, check=False).returncode == 0
+        triage.run(project, f, run, q)
+        if aside:
+            gitx.git(["stash", "pop", "--quiet"], t.worktree, check=False)
+        commit(project, f, run, "diagnosis")
     elif code == "CLAIM":
         if not claim(project, t):
             return False, run
@@ -502,8 +579,12 @@ def settle(project, nn, explicit):
 def cleanup(project, tickets, facts):
     leftovers = []
     for nn, f in facts.items():
-        if f.state == "dropped" and f.pr and not f.dropped_event:
-            release_issue(project, f)  # a PR closed by hand gets the same cleanup as rail drop
+        if f.state == "dropped" and f.pr and not f.dropped_event and f.t.name:
+            # A pull request closed by hand is a person's drop: it gets the same cleanup as rail drop, and the same
+            # mark, so rail stats still counts it once the branch is gone.
+            closed = {"by": "person", "reason": "its pull request was closed without a merge"}
+            if not finish_drop(project, f, [], closed):
+                continue
         if f.drop_pending and not finish_drop(project, f, []):
             continue  # still no mark: the drop keeps everything
         if f.state in ("merged", "dropped"):
@@ -675,13 +756,19 @@ def cmd_adopt(project, args):
     if ensure_pr(project, facts[nn], receipts):
         tickets, facts = load(project)
     f = facts[nn]
-    said = f"Ticket {nn} holds the work of branch {branch} ({head[:12]}), on its own branch {name}."
+    was = {"branch": branch, "head": head[:12]}
+    said = adopted_line(nn, name, was)
     if first_match(f)[0] == "IMPLEMENT":
         command = f"rail advance {nn}"
         return answer(nn, f.state, "agent", {"kind": "script", "brief": f"{said} Next: {command}", "command": command},
                       "ADOPTED", receipts, f.cwd, tier=f.tier, branch=name, adopted=branch, checks=checks)
     result = from_facts(f, receipts, branch=name, adopted=branch, checks=checks)
-    result["action"]["brief"] = f"{said}\n\n{result['action']['brief']}"
+    action = result["action"]
+    if "facts" in action:
+        action["facts"]["adopted"] = was
+        action["brief"] = render_brief(result["reason"]["code"], action["facts"])
+    else:
+        action["brief"] = f"{said}\n\n{action['brief']}"
     return result
 
 
@@ -738,6 +825,57 @@ def intake_one(project, facts, title, request, external_id, channel, trusted=Fal
     extra.update({k: smoke[k] for k in ("smoke", "opened") if smoke.get(k)})
     text = stub(title, request, external_id, caused_by(project, request), smoke.get("after", ()), smoke.get("why", ""))
     nn, _, _ = create_ticket(project, text, via="intake", channel=channel, key=external_id, **extra)
+    return nn
+
+
+def cover_ticket(project, folder, request):
+    """The ticket that covers a folder inside no project (rail docs languages), unless one that is not dropped is
+    there already. It is PERSON from the start: its work is in .rail/config.toml, which is the kind `controls`. Its
+    contract is the contract writer's to write. Returns its id, or None."""
+    key = f"coverage:{folder}"
+    _, facts = load(project)
+    if any(f.ticket and f.ticket.get("external_id") == key and f.state != "dropped" for f in facts.values()):
+        return None
+    quoted = "\n".join(("> " + line).rstrip() for line in request.strip().splitlines())
+    text = "\n".join(["+++", f"title = {json.dumps(f'Cover {folder} with checks')}", 'tier = "PERSON"',
+                      'scope_paths = [".rail/config.toml"]',
+                      'person_reason = "controls: .rail/config.toml holds the checks every ticket runs"',
+                      f"external_id = {json.dumps(key)}", "+++", "", "## Request", quoted, "", "## Why", "",
+                      "## Done Contract", ""])
+    nn, _, _ = create_ticket(project, text, via="intake", channel="engine", key=key)
+    return nn
+
+
+def ask_coverage(project, facts):
+    """When the base branch has moved by a commit no ticket made, and it holds a folder inside no project that
+    nothing was answered about: one ticket whose ship asks (rail docs languages). A ticket's own ship asks about
+    what that ticket adds; this is for what arrived with no ticket. Returns its id, or None."""
+    from . import triage
+    base = gitx.rev(project.base_ref, project.root)
+    seen = project.cache_read("coverage", "base")
+    if not base or seen == base:
+        return None
+    project.cache_write("coverage", "base", base)
+    span = f"{seen}..{base}" if seen and gitx.rev(seen, project.root) else base
+    bodies = gitx.out(["log", "--first-parent", "--format=%B%x1e", span], project.root).split("\x1e")
+    if seen and all(re.search(r"^Ticket: \d+", body, re.M) for body in bodies if body.strip()):
+        return None  # only tickets merged: each asked at its own ship
+    loose = project.layout(base).unanswered()
+    covered = triage.covering(project)
+    folders = [folder for folder in loose if folder not in covered]
+    asking = any(f.asks_coverage and f.state not in ("merged", "dropped") for f in facts.values())
+    if not folders or asking:
+        return None
+    text = "\n".join([
+        "+++", 'title = "Ask what the folders inside no project hold"', 'tier = "AUTO"',
+        'scope_paths = [".rail/journal/**"]', f'external_id = "coverage#{base[:12]}"', "+++", "",
+        "## Why", f"The base branch holds tracked files inside no project, under {', '.join(folders)}, and nothing has"
+                  " been answered about them, so no check reads them. They arrived with no ticket. This ticket"
+                  " changes no file of the project's: its ship asks what each folder holds, records the answers, and"
+                  " files a ticket for each folder that needs checks.", "",
+        "## Done Contract",
+        "- Check: `test -z \"$(git diff --name-only \"$RAIL_BASE\"...HEAD -- . ':(exclude).rail')\"`", ""])
+    nn, _, _ = create_ticket(project, text, via="coverage", channel="engine", key=f"coverage#{base[:12]}")
     return nn
 
 
@@ -946,14 +1084,14 @@ def cmd_answer(project, args):
         # The author can't close a blocking finding: declining or parking it disputes it, and a fresh refuter
         # decides whether it holds and whether this change caused it.
         records = [event(f.id, "finding", id=fid, outcome="open", by="author", disputed=True, reason=args.reason or "")]
-        if f.auto and f.ledger.upheld_before(fid):
-            # On AUTO no person settles a second dispute: the refuter's verdict stands. The finding comes back to
-            # the author as a failed review, which counts toward the retry cap, and at the cap the ticket is dropped.
+        if f.ledger.upheld_before(fid):
+            # No person settles a second dispute: the refuter's verdict stands. The finding comes back to the author
+            # as a failed review, which counts toward the retry cap.
             run = steps.Run(project, f.t)
             run.record("refuter", False, f.patch_id, f"{fid} upheld before: it stands",
                        output=f"refuter: {fid} was upheld before")
             records = run.events + [event(f.id, "finding", id=fid, outcome="open", by="engine", reason=(
-                "a refuter upheld it before, and on an AUTO ticket its verdict stands: fix it"))]
+                "a refuter upheld it before, and its verdict stands: fix it"))]
     else:
         records = [event(f.id, "finding", id=fid, outcome=args.outcome, by=by, reason=args.reason or "")]
     ensure_local(project, f.t)
@@ -962,8 +1100,25 @@ def cmd_answer(project, args):
     return from_facts(facts[f.id])
 
 
+def first_ids(project, facts):
+    """The ids of the tickets a person marked to go first: a `priority = "first"` line in the ticket, the label
+    rail:first on its pull request, or that label on the issue the ticket came from. The issues are read in one
+    call, and only when an unfinished ticket came from one."""
+    marked = {nn for nn, f in facts.items() if f.first}
+    issues = {}
+    for nn, f in facts.items():
+        external = (f.ticket.get("external_id") or "") if f.ticket else ""
+        if nn not in marked and f.state not in ("merged", "dropped") and re.fullmatch(r"github#\d+", external):
+            issues[nn] = int(external[len("github#"):])
+    if issues and project.forge and project.forge.ok:
+        labelled = project.forge.firsts()
+        marked |= {nn for nn, number in issues.items() if number in labelled}
+    return marked
+
+
 def cmd_amend(project, args):
-    """Change a frozen contract: the Done Contract, the scope or the tier, which only rises."""
+    """Change a frozen contract: the Done Contract, the scope or the tier, which only rises. A change to `after` or
+    to `priority` goes the same way, and needs no approval."""
     project.sync()
     tickets, facts = load(project)
     f = facts[project.find(args.ticket or requested(project, args), tickets).id]
@@ -996,7 +1151,8 @@ def cmd_amend(project, args):
             ("done_contract", new.done_hash() != last.get("done")),
             ("scope", sorted(new.scope) != last.get("scope_paths")),
             ("tier", rank(new.tier) > rank(last.get("tier"))),
-            ("after", f.ticket is not None and sorted(new.after) != sorted(f.ticket.after))) if differs]
+            ("after", f.ticket is not None and sorted(new.after) != sorted(f.ticket.after)),
+            ("priority", f.ticket is not None and new.get("priority", "") != f.ticket.get("priority", ""))) if differs]
         if not changed:
             raise RailError(f"the contract of ticket {t.id} matches the accepted one; there is nothing to amend",
                             code="NOTHING_TO_AMEND")
@@ -1005,7 +1161,10 @@ def cmd_amend(project, args):
                             " it is how whoever reads this ticket later tells a contract that was wrong from one that"
                             " was weakened to pass.", code="NO_REASON")
         tier = new.tier
-        needs = "done_contract" in changed and tier != "AUTO"  # a person approved the old one, so approves the new
+        # Where a person approved the old contract, a person approves the new one. Any other amend the engine
+        # accepts, and the pull request's "Read these" names it to whoever merges.
+        kinds = set(ticket_kinds(project, new)) | set(f.kinds)
+        needs = "done_contract" in changed and tier != "AUTO" and bool(kinds & set(project.config["approve_contract"]))
         added_paths = [p for p in new.scope if p not in (last.get("scope_paths") or [])]
         events.append(event(t.id, "amended", contract=new.contract_hash(), changed=changed, added_paths=added_paths,
                             needs_approval=needs, **({"reason": args.reason} if args.reason else {})))
@@ -1030,7 +1189,7 @@ def cmd_amend(project, args):
     project.sync()
     tickets, facts = load(project)
     nf, receipts = facts[t.id], []
-    if nf.state == "new" and not nf.lint_errors and not nf.auto:
+    if nf.state == "new" and not nf.lint_errors and nf.approve_first:
         # A contract a person has yet to approve: its pull request shows the contract as it now stands. A ticket
         # from intake gets its contract pull request here, once the agent has written the contract.
         from .forge import ForgeError
@@ -1147,9 +1306,14 @@ def red_base_ticket(project, facts):
     if not red or red != gitx.rev(project.base_ref, project.root):
         return None
     output = project.cache_read("red-base", "output") or ""
-    request = f"verify fails on {project.base} at {red[:12]}:\n\n```\n{output}\n```"
-    return intake_one(project, facts, f"Make verify pass on {project.base} again", request, f"red-base#{red[:12]}",
-                      "engine")
+    step = project.cache_read("red-base", "step") or "verify"  # a project's own verify:NAME, or the repository's
+    request = f"{step} fails on {project.base} at {red[:12]}:\n\n```\n{output}\n```"
+    title = f"Make {step} pass on {project.base} again"
+    if step == "product":
+        request = (f"The product does not start on {project.base} at {red[:12]} ([product] start and ready in"
+                   f" .rail/config.toml):\n\n```\n{output}\n```")
+        title = f"Make the product start on {project.base} again"
+    return intake_one(project, facts, title, request, f"red-base#{red[:12]}", "engine")
 
 
 def auto_intake(project, facts):
@@ -1240,16 +1404,16 @@ def cmd_next(project, args):
     if took_in:
         tickets, facts = load(project)
     # The engine's own brake lifts once its revert has merged; a ticket it held may go on in this same run.
-    if close_smoke_stops(project, facts) or red_base_ticket(project, facts):
+    if close_smoke_stops(project, facts) or red_base_ticket(project, facts) or ask_coverage(project, facts):
         tickets, facts = load(project)
     leftovers = cleanup(project, tickets, facts)
     explicit = requested(project, args)
     stop = next((s for s in project.forge.stops() if not s["paths"]), None)
     stopped = None
     if stop:
-        from .table import stop_brief
+        found = {"stop": stop, "wait": {"kind": WAIT_KINDS["STOPPED"], "issue": stop["url"]}}
         stopped = answer(owner="person", code="STOPPED", steps=took_in, leftovers=leftovers,
-                         action={"kind": "person_wait", "brief": stop_brief(stop, "any ticket")})
+                         action={"kind": "person_wait", "brief": render_brief("STOPPED", found), "facts": found})
     # The whole repository is stopped: no ticket is looked at, but a revert, which a brake never stops. With
     # --ticket NN the ticket's own row says so.
     reverting = any(f.revert and f.state not in ("merged", "dropped") for f in facts.values())
@@ -1296,14 +1460,16 @@ def cmd_next(project, args):
                 pass
 
     # Any ticket the agent can act on comes first: this session's own, then tickets no session holds (shipped ones,
-    # which the engine moves from anywhere, and work an ended session left), then new work in ID order.
+    # which the engine moves from anywhere, and work an ended session left), then new work in ID order. Within each
+    # of these, a ticket a person marked to go first comes before the others.
     mine = [f for f in facts.values() if f.state in OPEN and not f.claimed_elsewhere]
     free = [f for f in facts.values() if f.state in OPEN and f.claimed_elsewhere and not f.held]
     # Another session's ticket that waited for a person, and has its answer: that session rested at the wait, and
     # the label is removed once read, so the run that reads it goes on.
     answered = [f for f in facts.values() if f.state in OPEN and f.held and answers_wait(f)]
     fresh = [f for f in facts.values() if f.state in ("new", "accepted")]
-    for candidate in mine + free + answered + fresh:
+    first = first_ids(project, facts)
+    for candidate in [f for group in (mine, free, answered, fresh) for f in sorted(group, key=lambda f: f.id not in first)]:
         if first_match(candidate)[1] != "agent":
             continue
         f, receipts = settle(project, candidate.id, explicit=False)
@@ -1322,7 +1488,7 @@ def cmd_next(project, args):
             resting.append(f"- {f.id}: {action['brief']}")  # so a runner offered none of them knows why
         if owner == "person":
             waits.append({"ticket": f.id, "needs": code, "kind": WAIT_KINDS[code], "brief": action["brief"],
-                          **({"pr": f.pr["html_url"]} if f.pr else {})})
+                          **({"pr": f.pr["html_url"]} if f.pr else {}), "wait": action["facts"]["wait"]})
         elif f.held:  # also with a rail:go on it that answers no wait: the session at work reads it
             held.append({"ticket": f.id, "quiet_minutes": f.quiet_minutes,
                          **({"session": f.claimed["session_url"]} if f.claimed.get("session_url") else {})})
@@ -1345,13 +1511,16 @@ def cmd_next(project, args):
     others = ("\nNothing for an agent on these now:\n" + "\n".join(resting)) if resting else ""
     if waits and all(w["needs"] == "TOOL_MISSING" for w in waits):
         # One thing is missing, however many tickets wait for it: say it once.
-        brief = tools.wait_brief(", ".join(w["ticket"] for w in waits), project.tools_missing()) + others
-        return answer(owner="person", code="TOOL_MISSING", action={"kind": "person_wait", "brief": brief},
-                      steps_=took_in, **extra)
+        gone = project.tools_missing()
+        found = {"tickets": [w["ticket"] for w in waits], "tools_missing": gone, "machine": tools.machine(),
+                 "resting": resting, "wait": {"kind": WAIT_KINDS["TOOL_MISSING"],
+                                              "set": sorted({name for names in gone.values() for name in names})}}
+        return answer(owner="person", code="TOOL_MISSING", steps_=took_in, **extra,
+                      action={"kind": "person_wait", "brief": render_brief("TOOL_MISSING", found), "facts": found})
     if waits:
-        brief = "Tickets wait for a person:\n" + "\n".join(f"- {w['ticket']}: {w['brief']}" for w in waits) + others
-        return answer(owner="person", code="WAITING_PERSON", action={"kind": "person_wait", "brief": brief},
-                      steps_=took_in, **extra)
+        found = {"waits": waits, "resting": resting}
+        return answer(owner="person", code="WAITING_PERSON", steps_=took_in, **extra,
+                      action={"kind": "person_wait", "brief": render_brief("WAITING_PERSON", found), "facts": found})
     from . import sweep
     is_due, _, commits, merged = sweep.due(project)
     if is_due and not held:
@@ -1442,7 +1611,8 @@ def commit_work(project, f, run):
     if not changes:
         return True
     product = [c for c in changes if c != ticket_path(t.id)]  # another ticket's file is not this ticket's to change
-    outside = [c for c in product if not match_any(f.ticket.scope, c)]
+    from .triage import IGNORED  # in every ticket's scope: its lines raise a question of their own
+    outside = [c for c in product if not match_any(f.ticket.scope, c) and c != IGNORED]
     if outside:
         run.record("scope", False, f.patch_id, f"outside scope: {', '.join(outside)}",
                    output=f"These changes are outside scope_paths ({', '.join(f.ticket.scope)}):\n" + "\n".join(outside)
@@ -1564,8 +1734,9 @@ def cmd_advance(project, args):
         f = facts[nn]
         f.explicit = True
         code, owner, _ = first_match(f)
-        if code in ("REBASING", "STOPPED"):
-            # Nothing to ship while the rebase is open (the brief says how to end it), or while a person's brake is on.
+        if code in ("REBASING", "STOPPED", "DIAGNOSE", "STUCK_CONTRACT", "STUCK_SPLIT"):
+            # Nothing to ship while the rebase is open (the brief says how to end it), while a person's brake is on, or
+            # while a ticket at its retry cap waits for its diagnosis or for what the diagnosis asks of the contract.
             return from_facts(f, receipts)
         mine = bool(f.worktree) and not f.claimed_elsewhere
         run = steps.Run(project, f.t)
@@ -1575,6 +1746,10 @@ def cmd_advance(project, args):
                 tickets, facts = load(project)
                 f = facts[nn]
                 steps.ship(project, f, run)
+        elif code == "TRIAGE" and mine:
+            stage = "triage"
+            from . import triage
+            triage.run(project, f, run)
         elif code == "REVIEW" and mine:
             stage = "review"
             review_stage(project, f, run)
@@ -1600,7 +1775,7 @@ def cmd_advance(project, args):
             break
         first = False
         # A review run that timed out or gave invalid output: the reviewer's fault, so not counted.
-        no_verdict = bool(run.failure) and run.failure[0] in steps.REVIEW_STEPS and any(
+        no_verdict = bool(run.failure) and run.failure[0] in (*steps.REVIEW_STEPS, "triage") and any(
             e.get("event") == "step" and e.get("counted") is False for e in run.events)
         if stage == "ship" and run.failure:
             # The answer below shows the failure's output, and the journal keeps only its detail: the next brief for
@@ -1623,7 +1798,7 @@ def cmd_advance(project, args):
                 if advice:
                     brief += f"\n\n{advice}"
                 code_, owner_, action_ = first_match(nf)
-                if owner_ == "person" or code_ == "STUCK":  # a person's wait, or the engine's drop at the cap
+                if owner_ == "person" or code_ in ("STUCK", "DIAGNOSE"):  # a person's wait, or the cap: rail next
                     return from_facts(nf, receipts)
                 action = worker(nf, {"kind": "agent_task", "brief": brief})
                 # A rebase that stopped on a conflict has its own page; any other failure gets one once it repeats.
@@ -1634,10 +1809,10 @@ def cmd_advance(project, args):
             update_pr(project, nf, receipts)
             result = from_facts(nf, receipts)
             if advice:
-                result["action"]["brief"] += f"\n\n{advice}"
+                end_with(result["reason"]["code"], result["action"], "consult", advice)
             return result
         tickets, facts = load(project)
-        if first_match(facts[nn])[0] not in ("REVIEW",):
+        if first_match(facts[nn])[0] not in ("TRIAGE", "REVIEW"):
             break
     tickets, facts = load(project)
     update_pr(project, facts[nn], receipts)
@@ -1648,6 +1823,7 @@ def cmd_status(project, args):
     project.sync()
     tickets, facts = load(project)
     rows, leftovers = [], []
+    first = first_ids(project, facts)
     for nn, f in facts.items():
         t = f.t
         code, owner, action = first_match(f)
@@ -1667,8 +1843,12 @@ def cmd_status(project, args):
             note = action["brief"]
         if f.pr and not note:
             note = f"PR #{f.pr['number']}"
+        marked = nn in first and f.state not in ("merged", "dropped")
+        if marked:
+            note = "; ".join(part for part in ("goes first", note) if part)
         rows.append({"ticket": nn, "title": t.ticket.title if t.ticket else t.label, "state": f.state, "owner": owner,
                      "tier": f.tier, "last_event": age(last), "branch": t.name, "note": note,
+                     **({"first": True} if marked else {}),
                      **({"pr": f.pr["html_url"]} if f.pr else {})})
         if f.state in ("merged", "dropped"):
             if t.worktree:
@@ -1700,7 +1880,10 @@ def cmd_context(project, args):
         t = project.find(key, tickets)
         scope = t.ticket.scope if t.ticket else []
         found = areas.context(project, t.ref or project.base_ref, scope)
-        return answer(t.id, code="CONTEXT", history=history.of(project, scope, skip=t.id), **found)
+        # The projects the ticket's scope reaches, each with the commands its ship runs (rail docs languages).
+        mine = [{"name": p["name"], "paths": p["paths"], "uses": p["uses"], "setup": p["setup"], "verify": p["verify"]}
+                for p in steps.in_scope(project, t.ref or project.base_ref, scope)] if scope else []
+        return answer(t.id, code="CONTEXT", history=history.of(project, scope, skip=t.id), projects=mine, **found)
     return answer(code="CONTEXT", **areas.context(project, project.base_ref))
 
 
@@ -1714,8 +1897,29 @@ def cmd_drop(project, args):
         raise RailError(f"say why the ticket ends: rail drop {f.id} --reason \"why\". The reason is kept in the drop's"
                         " mark, which is all that is left of a dropped ticket once its branch is gone. A person who"
                         f" drops it needs none: rail drop {f.id} --by person", code="NO_REASON")
+    # The tickets that replace one that was split. Where the split ticket came from an issue, each of them names
+    # that issue from here on, so the issue stays open until the last of them merges (its pull request closes it).
+    external = (f.ticket.get("external_id") or "") if f.ticket else ""
+    external = external if external.startswith("github#") else ""
+    parts = [facts[project.find(key, tickets).id] for key in (args.replaced_by or "").split(",") if key.strip()]
+    for other in parts:
+        if other.id == f.id or other.state == "dropped" or not other.ticket:
+            raise RailError(f"ticket {other.id} can't replace ticket {f.id}: name tickets that are filed and not dropped",
+                            code="BAD_REPLACEMENT")
+        if external and other.ticket.get("external_id") not in ("", None, external):
+            raise RailError(f"ticket {other.id} can't replace ticket {f.id}, which came from issue"
+                            f" #{external.split('#', 1)[1]}: it names {other.ticket.get('external_id')} already",
+                            code="BAD_REPLACEMENT")
+    for other in parts:
+        if external and not other.ticket.get("external_id") and other.t.name and other.state != "merged":
+            ensure_local(project, other.t)
+            ref = f"{other.t.ref}:{ticket_path(other.id)}"
+            text = gitx.read_blobs([ref], project.root)[ref]
+            project.append_events(other.t, [], f"part of the issue of ticket {f.id}",
+                                  files={ticket_path(other.id): with_field(text, "external_id", external)})
+    replaced = [other.id for other in parts]
     receipts, leftovers = [], []
-    if drop(project, f, args.by, args.reason or "", receipts):
+    if drop(project, f, args.by, args.reason or "", receipts, replaced_by=replaced):
         tickets, facts = load(project)
         leftovers = steps.remove_ticket(project, facts[f.id].t)
     tickets, facts = load(project)
@@ -1726,7 +1930,12 @@ def drop(project, f, by, reason, receipts, **record):
     """End a ticket without merging it: a `dropped` event in its journal, then the mark on the counter branch, then
     the pull request closed and the issue released. Removing the worktree and branches is the caller's, and only
     once this returns True: the mark is the record that outlives the branch, so nothing goes before it is written.
-    `record` (the step and signature the engine stopped at) goes into the event and the mark."""
+    `record` (the step and signature the engine stopped at, the tickets that replace a split one) goes into the event
+    and the mark, and so does the answer of the diagnosis the ticket got at its retry cap, when it got one."""
+    from . import triage
+    found = triage.diagnosed(f.diagnosis)
+    if found:
+        record.setdefault("diagnosis", found["answer"])
     if f.state != "dropped" and f.t.name:
         ensure_local(project, f.t)
         project.append_events(f.t, [event(f.id, "dropped", by=by, reason=reason,
@@ -1737,14 +1946,20 @@ def drop(project, f, by, reason, receipts, **record):
     return True
 
 
-def finish_drop(project, f, receipts):
+def finish_drop(project, f, receipts, closed=None):
     """Write the drop's mark; when it is written, close the pull request and release the issue. The mark keeps the
-    ticket's `requested` event, as rail stats reads it, with `dropped`: who dropped it, why, and for the engine's drop
-    at the retry cap the step and the failure's signature. False when the mark can't be written (offline, or a push
-    refused other than by a race): the ticket then keeps everything and rests as DROP_PENDING."""
+    ticket's `requested` event, as rail stats reads it, with `dropped`: who dropped it, why, for the engine's drop
+    at the retry cap the step and the failure's signature, and for a PERSON ticket its tier and kinds. `closed`
+    stands for the `dropped` event of a ticket whose pull request a person closed by hand. False when the mark can't
+    be written (offline, or a push refused other than by a race): the ticket then keeps everything and rests as
+    DROP_PENDING."""
     kept = next((e for e in f.t.events if e.get("event") == "requested"), None)
-    last = f.t.last("dropped") or {}
-    dropped = {k: last[k] for k in ("by", "reason", "step", "signature", "at") if last.get(k)}
+    last = f.t.last("dropped") or closed or {}
+    dropped = {k: last[k] for k in ("by", "reason", "step", "signature", "diagnosis", "replaced_by", "at") if last.get(k)}
+    if closed and not dropped.get("at"):
+        dropped["at"] = event(f.id, "dropped")["at"]
+    if not f.auto:
+        dropped.update(tier=f.tier, kinds=f.kinds)
     cost = round(sum(e.get("cost_usd") or 0 for e in f.t.events if e.get("event") in ("worked", "step")), 4)
     if cost:
         dropped["cost_usd"] = cost  # the journal goes with the branch: this is all that is left of what it cost
@@ -1754,22 +1969,23 @@ def finish_drop(project, f, receipts):
                          "detail": "the counter branch can't be pushed: the ticket keeps its worktree, branches and"
                                    " pull request until a later rail next writes the mark"})
         return False
-    close_and_release(project, f, last.get("reason", ""), receipts)
+    close_and_release(project, f, last.get("reason", ""), receipts, last.get("replaced_by") or ())
     return True
 
 
-def close_and_release(project, f, reason, receipts):
+def close_and_release(project, f, reason, receipts, replaced_by=()):
     if f.pr_open:
         project.forge.update_pr(f.pr["number"], state="closed")
         receipts.append({"step": "close-pr", "status": "ran", "result": "pass", "detail": f"closed #{f.pr['number']}"})
     elif project.remote and not (project.forge and project.forge.ok):
         receipts.append({"step": "close-pr", "status": "unavailable", "detail": "the forge can't be reached"})
-    release_issue(project, f, reason)
+    release_issue(project, f, reason, replaced_by)
 
 
-def release_issue(project, f, reason=""):
+def release_issue(project, f, reason="", replaced_by=()):
     """A dropped ticket from an issue: take the rail label off the issue and say so, so intake doesn't make the
-    ticket again. Labelling the issue again is how to retry."""
+    ticket again. Labelling the issue again is how to retry. A ticket that was split keeps its issue as it is: the
+    tickets that replace it name the issue, and the last of them to merge closes it."""
     from .forge import ForgeError
 
     external = (f.ticket.get("external_id", "") if f.ticket else "") or ""
@@ -1777,6 +1993,11 @@ def release_issue(project, f, reason=""):
         return
     number = external.split("#", 1)[1]
     try:
+        if replaced_by:
+            why = f" Reason: {reason}." if reason else ""
+            project.forge.comment(number, f"Ticket {f.id} was split into ticket {', '.join(replaced_by)}.{why} This issue"
+                                          f" stays open until the last of them merges.\n{ENGINE_MARK}")
+            return
         issue = project.forge.call("GET", f"issues/{number}")
         if "rail" in {l["name"] for l in issue.get("labels", [])}:
             project.forge.remove_label(number, "rail")
@@ -1815,11 +2036,10 @@ def init_task(project):
     """The first `rail next` returns the init task until the project's config is on the base branch."""
     if gitx.read_blobs([f"{project.base_ref}:.rail/config.toml"], project.root).get(f"{project.base_ref}:.rail/config.toml"):
         return None
-    from .init import INIT_TASK, INIT_TASK_CLOUD, found_line
-    brief = (INIT_TASK_CLOUD if cloud() else INIT_TASK).format(base=project.base, depth=project.config["map"]["depth"],
-                                                               tools=tools.found_line(project.root),
-                                                               profiles=found_line(project.config))
-    action = {"kind": "agent_task", "brief": brief}
+    from .init import found_line
+    found = {"cloud": cloud(), "base": project.base, "depth": project.config["map"]["depth"],
+             "tools": tools.found_line(project.root), "projects": found_line(project.layout().projects)}
+    action = {"kind": "agent_task", "brief": render_brief("INIT_TASK", found), "facts": found}
     named = guide(project, "INIT_TASK", action)  # no ticket, so no event
     return answer(owner="agent", code="INIT_TASK", action=action, cwd=".", **({"guide": named} if named else {}))
 
@@ -1902,7 +2122,8 @@ def save_work(project, f, via):
     ticket moved a moment ago."""
     t = f.t
     changes = gitx.dirty(t.worktree, exclude=[".rail/journal"])
-    inside = [c for c in changes if c == ticket_path(t.id) or match_any(f.ticket.scope, c)]
+    from .triage import IGNORED
+    inside = [c for c in changes if c in (ticket_path(t.id), IGNORED) or match_any(f.ticket.scope, c)]
     secret = [c for c in inside if guard.holds_secrets(c)]
     inside = [c for c in inside if c not in secret]
     outside = [c for c in changes if c not in inside and c not in secret]
@@ -1982,7 +2203,11 @@ def cmd_save(project, args):
 # --- provisioning: the machine carries the tools --------------------------------------
 
 
-MACHINE_SETUP = "machine-1"  # raise it when what provision writes onto a cloud machine changes
+MACHINE_SETUP = "machine-2"  # raise it when what provision writes onto a cloud machine changes
+# The Bash tool's own default is 2 minutes a call and its ceiling 10: the runner's one Bash call that runs rail work
+# would be cut. The repository's settings set these, and the machine's get the same for a session that doesn't load
+# the repository's.
+BASH_TIMEOUTS = {"BASH_DEFAULT_TIMEOUT_MS": "1800000", "BASH_MAX_TIMEOUT_MS": "7200000"}
 
 
 def bin_dir():
@@ -2036,10 +2261,12 @@ def provisioned(project):
 
 
 def install_machine(project, run):
-    """On a cloud machine: link rail onto PATH, and write Rail's hooks into the machine's own Claude Code settings.
-    Claude Code loads a repository's hooks only in a session that starts with that one repository; the machine's
-    settings load in every session, so the guard and the saves also work above several repositories and in a
-    project's threads. Where the repository's hooks do run, these step aside."""
+    """On a cloud machine: link rail onto PATH, and write Rail's hooks and the Bash tool's two timeouts into the
+    machine's own Claude Code settings. Claude Code loads a repository's settings only in a session that starts
+    with that one repository; the machine's settings load in every session, so the guard and the saves also work
+    above several repositories and in a project's threads, and a Bash call there may run as long as a worker run.
+    Where the repository's hooks do run, these step aside. A timeout the machine's settings already set stays; one
+    they lack takes the value the repository's settings give it, or Rail's own."""
     launcher = os.path.join(project.root, ".rail", "bin", "rail")
     link = os.path.join(bin_dir(), "rail")
     try:
@@ -2074,14 +2301,24 @@ def install_machine(project, run):
             continue
         entries.append({**({"matcher": matcher} if matcher else {}), "hooks": [{"type": "command", "command": hook_command}]})
         added.append(name)
-    if added:
+    try:
+        with open(os.path.join(project.root, ".claude", "settings.json")) as f:
+            theirs = json.load(f).get("env") or {}
+    except (OSError, ValueError, AttributeError):
+        theirs = {}
+    env = settings.get("env") if isinstance(settings.get("env"), dict) else {}
+    timeouts = {name: str(theirs.get(name) or value) for name, value in BASH_TIMEOUTS.items() if name not in env}
+    if timeouts:
+        settings["env"] = {**env, **timeouts}
+    if added or timeouts:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as f:
             json.dump(settings, f, indent=2)
             f.write("\n")
     detail = ("rail linked into " + bin_dir() if linked else "rail not linked (no write access to " + bin_dir() + ")")
-    return run.record("machine", True, None, detail + ("; hooks written to ~/.claude/settings.json" if added
-                                                       else "; the machine's hooks are there already"))
+    return run.record("machine", True, None, detail + (
+        "; hooks and the Bash tool's timeouts written to ~/.claude/settings.json" if added or timeouts
+        else "; the machine's hooks and the Bash tool's timeouts are there already"))
 
 
 def run_provision(project, run):
@@ -2169,10 +2406,28 @@ def cmd_doctor(project, args):
     from . import doctor
 
     found = doctor.checks(project)
-    missing = [f"- {name}: {detail}" for name, passed, detail in found if passed is False]
+    if getattr(args, "product", False):
+        from . import product
+        found += product.try_base(project)
+    missing = [f"- {line[0]}: {line[2]}" for line in found if line[1] is False and doctor.kind_of(line) != "ticket"]
+    # A piece the machine can build is no wait for a person: it is a ticket.
+    buildable = [f"- {line[0]}: {line[2]}" for line in found if doctor.kind_of(line) == "ticket"]
     brief = "Everything Rail needs is in place." if not missing else "Fix these:\n" + "\n".join(missing)
+    if buildable:
+        brief += "\nThe machine can build these, each as one ticket (rail add):\n" + "\n".join(buildable)
     return answer(code="DOCTOR", action={"kind": "rest" if not missing else "person_wait", "brief": brief},
                   owner="none" if not missing else "person", steps_=doctor.as_steps(found))
+
+
+def ci_setup(project, nn, head, changed, run):
+    """On a CI runner: setup for the projects the pull request's diff reaches, then [commands] setup. The set is
+    worked out from the diff against the base, as a ship works it out, so the one check `rail` runs what the ship
+    ran. False when a setup failed."""
+    project.use_trees(head)
+    if not steps.setup_projects(project, nn, project.root, steps.reached(project, head, changed), run):
+        return False
+    command = project.config["commands"]["setup"]
+    return not command or steps.run_command(project, project.root, nn, "setup", command, run)
 
 
 def cmd_ci(project, args):
@@ -2194,13 +2449,8 @@ def cmd_ci(project, args):
     if text is None:
         # A PR with no ticket: the rail init PR, Dependabot, a person's own PR.
         tier, _ = raised_tier(project, changed)
-        verify = project.config["commands"]["verify"]
-        if project.config["commands"]["setup"]:
-            steps.run_command(project, project.root, "", "setup", project.config["commands"]["setup"], run)
-        if run.ok and verify:
-            steps.run_command(project, project.root, "", "verify", verify, run)
-        elif not verify:
-            run.not_run("verify")
+        if ci_setup(project, "", head, changed, run):
+            steps.verify(project, "", head, project.root, changed, run)
         brief = f"No ticket on branch {branch}. Its paths would make it {tier}."
         if not run.ok:  # the run's log is all a person has of this failure: no ticket's journal records it
             brief += f"\nFailed at '{run.failure[0]}':\n{run.failure[1]}{tools.ci_note(project)}"
@@ -2213,8 +2463,7 @@ def cmd_ci(project, args):
     if not run.record("shipped", bool(shipped), patch_id, None if shipped else "not shipped yet",
                       output="The ticket hasn't shipped this patch: run rail advance in its worktree."):
         return answer(nn, code="CI_FAIL", action={"kind": "rest", "brief": "not shipped yet"}, steps_=run.steps)
-    if project.config["commands"]["setup"]:
-        steps.run_command(project, project.root, nn, "setup", project.config["commands"]["setup"], run)
+    ci_setup(project, nn, head, changed, run)
     # A reviewer may have raised the tier after this ship.
     tier = highest(shipped[-1].get("tier", "AUTO"), *[e.get("to") for e in events if e.get("event") == "tier_raised"])
     accepted = [e for e in events if e.get("event") == "accepted"]
@@ -2223,6 +2472,16 @@ def cmd_ci(project, args):
                              accepted=accepted[-1] if accepted else None)
         if needed is not None and rank(needed) > rank(tier):
             run.record("tier", False, patch_id, f"the change needs {needed}, and it shipped as {tier}")
+    if run.ok:
+        # A question the engine raised about this patch: open, or answered with what stops the change.
+        from . import triage
+        waiting = [q["id"] for q in triage.open_questions(events, patch_id)]
+        stops = [q["id"] for q in triage.stopped(events, patch_id)]
+        if waiting or stops:
+            run.record("triage", False, patch_id, f"open: {', '.join(waiting)}" if waiting else f"stopped: {', '.join(stops)}",
+                       output="A question the engine raised about this patch has no answer yet: run rail advance in the"
+                              " ticket's worktree." if waiting else
+                              "A triage answer stopped this patch; the ticket's next brief says what to do.")
     from .review import Ledger, load_doc, needs_review
     if run.ok and needs_review(project, tier, changed):
         from .project import review_path
@@ -2311,6 +2570,8 @@ def parser():
     drop = verb("drop", "end a ticket without merging it")
     drop.add_argument("--reason", default="")
     drop.add_argument("--by", choices=("agent", "person"), default="agent")
+    drop.add_argument("--replaced-by", default="", metavar="NN,NN",
+                      help="the tickets that replace a ticket that was split; its issue stays open until the last merges")
     answer_ = verb("answer", "record how a review finding ended", ticket=False)
     answer_.add_argument("ticket", help="ticket ID")
     answer_.add_argument("finding", help="the finding's id, such as F2")
@@ -2348,7 +2609,9 @@ def parser():
     init_.add_argument("--skills", action="append", metavar="DIR",
                        help="a folder for the SKILL.md files, from the repository root; repeat it for several. The"
                             " default is [init] skill_dirs")
-    verb("doctor", "check the setup and print what's missing", ticket=False)
+    doctor_ = verb("doctor", "check the setup and print what's missing", ticket=False)
+    doctor_.add_argument("--product", action="store_true",
+                         help="also start the product on the base branch, drive each surface once, and stop it")
     verb("ci", "the rail check: the ship checks again on a pull request's head", ticket=False)
     hook = sub.add_parser("hook")  # internal: Claude Code hooks call it; not a verb
     hook.add_argument("name", choices=sorted(hooks.HOOKS))
@@ -2403,5 +2666,16 @@ def main(argv=None):
         code = 2
     except RateLimited as e:
         result, code = github_limit(e), 0
+    finally:
+        _keep_calls()
     print(json.dumps(result, indent=2) if as_json else render(result))
     return code
+
+
+def _keep_calls():
+    """The GitHub calls this command made after its last event stay in the clone's cache for the next event."""
+    from . import forge
+    try:
+        forge.keep_calls(os.getcwd())
+    except OSError:
+        pass  # the folder is gone, or the cache can't be written: a count is not worth a failed command

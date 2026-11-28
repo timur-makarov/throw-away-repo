@@ -14,8 +14,9 @@ rail next --json -> do action.brief -> rail advance --json -> repeat
 - `action.model` and `action.effort` name the model and effort for an `agent_task` that is a ticket's work,
   from `[worker] ladder` (`person_ladder` for a PERSON ticket). The rung is the number of failed attempts at
   the step the ticket is failing, 0 when there are none, capped at the last rung; a person's act starts it
-  again at 0. Writing a ticket's contract (`TICKET_LINT`), filing a sweep's tickets (`SWEEP_TICKETS`) and
-  deciding on a dropped `after` (`AFTER_DROPPED`) name `[worker] contract` instead, when it is set.
+  again at 0. Writing a ticket's contract (`TICKET_LINT`), filing a sweep's tickets (`SWEEP_TICKETS`),
+  deciding on a dropped `after` (`AFTER_DROPPED`) and what the diagnosis of a stuck ticket asks of its contract
+  (`STUCK_CONTRACT`, `STUCK_SPLIT`) name `[worker] contract` instead, when it is set.
   With an empty ladder neither is there. A session a person is driving does the brief itself and
   may ignore them. An unattended runner, a cloud session a scheduled task starts, starts one subagent on
   that model and effort, gives it the brief word for word and the `cwd`, and runs `rail advance` itself when
@@ -25,13 +26,20 @@ rail next --json -> do action.brief -> rail advance --json -> repeat
   agent meets most: `IMPLEMENT` (do the ticket's work), `REVERT_SHIP` and `REVERT` (a revert ticket: the reverse is
   in the worktree and only the ship is left, or it has to be undone by hand; `rail docs tickets`), `VERIFY_ASSUMPTIONS` (open `ASSUMED:` rows),
   `TICKET_LINT` (fix the ticket), `STEP_FAILED` (a ship step failed; the output is in the brief),
-  `ANSWER_FINDINGS`, `REBASING` and `CONFLICT`, `SPLIT`, `RED_BASE` (the base branch fails `verify`),
-  `WAITING_AFTER` and `SCOPE_OVERLAP` (another ticket goes first), `AFTER_DROPPED` on an AUTO ticket (decide
-  whether it stands without the dropped one), `STUCK` (an AUTO ticket at the retry cap: `rail next` drops it),
+  `ANSWER_FINDINGS`, `TRIAGE` (a question the engine raised about the shipped patch is answered first: run
+  `rail advance`; `rail docs triage`), `REBASING` and `CONFLICT`, `SPLIT`, `RED_BASE` (the base branch fails `verify`),
+  `ASK_COVERAGE` (a ticket the engine filed to ask about folders inside no project: run `rail advance NN`; `rail docs languages`),
+  `WAITING_AFTER` and `SCOPE_OVERLAP` (another ticket goes first), `AFTER_DROPPED` (decide
+  whether it stands without the dropped one), `DIAGNOSE` (a ticket at the retry cap gets one diagnosis first: run `rail next --ticket NN`),
+  `STUCK_CONTRACT` and `STUCK_SPLIT` (the diagnosis asks the contract writer to amend the contract, or to split
+  the ticket), `STUCK` (an AUTO ticket at the retry cap whose diagnosis names nothing to do: `rail next` drops
+  it; `rail docs retries`),
   `DROP_PENDING`, `CI_WAIT`, `GITHUB_LIMIT` (GitHub's rate limit is used up: sleep as the script says, or come
-  back at the time the brief names), `NO_WORK`. A person's turn is `APPROVE_CONTRACT`, `APPROVE_AMEND`,
-  `MERGE_BY_PERSON`, and on a PERSON ticket `RETRY_CAP` (the retry budget or the cap), `FINDING_UPHELD` and
-  `AFTER_DROPPED`; `STUCK_REVIEW`, `HOLD` or `MERGE_FAILED`; and `BUDGET` (the ticket's runs cost more than
+  back at the time the brief names), `NO_WORK`. A person's turn is `MERGE_BY_PERSON`, the one
+  act a PERSON ticket takes; `APPROVE_CONTRACT` and `APPROVE_AMEND`, only for a kind the project names in
+  `approve_contract` (`rail docs kinds`); on a PERSON ticket `RETRY_CAP` (the retry budget or the cap);
+  `STUCK_REVIEW`, `HOLD` or `MERGE_FAILED`; `SECRET_FOUND` (a triage run judged that the
+  branch's commits hold a real secret, and a person rotates it: `rail docs triage`); and `BUDGET` (the ticket's runs cost more than
   `[worker] ticket_usd` since a person last acted); and `TOOL_MISSING` (a declared tool's credential isn't set on
   this machine, so no ticket is claimed there: `rail docs tools`) and `TOOL_DOWN` (a step failed twice in a row for
   the machine's own reason, a program that can't start or a declared tool out of reach: `rail docs retries`). `STOPPED` is a person's brake: an issue labelled `rail:stop`
@@ -43,6 +51,28 @@ rail next --json -> do action.brief -> rail advance --json -> repeat
   failure that repeats; the brief then ends with that page's text, or the sections the key names (`rail docs
   guides`). It is a hint, and part of the brief, so a subagent that gets the brief word for word gets the
   guide too.
+- `action.facts` holds the values the brief is made of, so a host or a test reads a fact where it would have
+  parsed a sentence. Every `agent_task` and `person_wait` that `rail next` answers has it, and so has the same
+  answer when `rail advance` gives it; an answer a verb writes about its own failure, such as the output of
+  the step that just failed, has the brief alone. An answer about one ticket has `ticket`, `title`, `branch`
+  and `ticket_file`. The other keys go by code: `IMPLEMENT` has `why`, `decided`, `done_contract` (its `text`
+  and the command of each `Check:` line), `scope_paths`, `out_of_scope`, `size` (`count`, `cap`),
+  `migration`, `base_green`, `tools`, `tried`, `history`, `save_note`, `findings` and `person_note`;
+  `STEP_FAILED` has `failed` (`step`, `status`, `detail`, `signature`), `output`, `advice` and `findings`,
+  and `triage` when a triage answer stopped the change;
+  `ANSWER_FINDINGS` has `findings`, each with its id, severity, file, line, claim, check and evidence as the
+  journal holds them; `REBASING` and `CONFLICT` have `conflicted`, the files git names. A person's wait has
+  `wait`: its `kind` (`approval` of something a revert doesn't undo or of money, `grant` of something the
+  machine lacks, `hold` for a person's own brake) and each way to answer it that works here, by name:
+  `accept` (the command), `label` (`rail:go`, when the pull request is open), `drop`, `answer`, `amend`,
+  `merge`, `issue`, or `set` (the names to set on the machine). `guide` and `consult` hold the text a brief
+  ends with, and `adopted` the branch a brief of `rail adopt` opens with. The brief is written from the facts
+  alone, in the same words as before, so a worker reads what it read.
+- `.rail/engine/answer-v1.json` says what an answer may hold: the shape every answer has, the shape of a
+  refusal with every code of one, and under `codes` every `reason.code` with the owners and kinds of action it
+  may have and the keys of its `facts`. The parts that describe values are JSON Schema. A change that adds a
+  code, a kind of wait or a fact adds it to this file: the test suite checks every answer it reads against
+  the file, and fails on a code or a fact key the file does not name.
 - `steps` lists what the command ran: `ran` with `pass` or `fail`, `could_not_run` with `fail` (the shell
   couldn't start the command: it isn't on the machine, or isn't executable), `not_run`, or `unavailable`. A
   skipped step never looks like a pass, and a step that couldn't start never looks like a check that ran.
@@ -53,9 +83,12 @@ rail next --json -> do action.brief -> rail advance --json -> repeat
 ## What next does
 
 `next` makes some moves itself: it accepts an AUTO ticket, claims a ticket, makes
-its worktree in `.claude/worktrees/NN`, copies the files `.worktreeinclude` lists, and runs `setup` there.
+its worktree in `.claude/worktrees/NN`, copies the files `.worktreeinclude` lists, and runs `setup` there:
+each project's that the ticket's scope reaches, as a step `setup:NAME`, then `[commands] setup` (`rail docs
+languages`).
 It prefers this session's own tickets; then tickets no session holds (a shipped ticket, which any session
-may move through CI and the merge, and work an ended session left); then new work in ID order. A ticket
+may move through CI and the merge, and work an ended session left); then new work in ID order. Within
+each of these, a ticket a person marked to go first comes before the others (`rail docs tickets`). A ticket
 another session is implementing or reviewing is left alone while it keeps moving. After
 `[claim] stale_minutes` (30) with no journal event, the next `rail next` resumes it, and
 `rail next --ticket NN` takes it over at once. A ticket that waited for a person goes on with whoever
@@ -94,7 +127,13 @@ also takes in issues labelled `rail`, and every command that meets a wait labels
 
 In the ticket's worktree, `advance` commits your in-scope changes and ships: it rebases onto a moved base,
 then runs ticket lint, the ASSUMED rows, scope, structure rules, the migration fields, size, doc-lint,
-`verify`, each `Check:` line, and the sensors the change touches (`rail docs sensors`). Then it runs the review, unless every changed file is in
+`verify` (each project's that the change reaches, as a step `verify:NAME`, then `[commands] verify`; `rail docs
+languages`), each `Check:` line, the sensors the change touches (`rail docs sensors`), and, when the change
+reaches a surface of the product, the product step: it starts the product, drives each such surface and stops
+it (`rail docs product`). When all pass and the
+change edits test files the base branch has, it runs `verify` and the `Check:` lines once more with the base's
+version of those files, and then has a fresh run answer each question that or another fact of the patch raises
+(`rail docs triage`). Then it runs the review, unless every changed file is in
 `[review] skip_paths` (see [review](review.md)).
 
 **Over the size cap, a split is offered.** When an AUTO ticket's change is over `[size] cap` and no file on a
@@ -109,7 +148,7 @@ checks a small change better. CI never offers.
 
 With no remote, a ready AUTO ticket is merged by the next
 `advance` (run it from the project's root: the merge removes the worktree), as a squash commit on the base
-branch; a PERSON ticket waits for `rail accept NN` first. With a remote, every ticket has a pull request;
+branch; a PERSON ticket waits at `MERGE_BY_PERSON` for `rail accept NN` first. With a remote, every ticket has a pull request;
 once its required checks are green, `advance` merges an AUTO ticket through GitHub's async merge, and a
 person merges a PERSON ticket. When only CI waits remain, `next` returns `gh run watch` for the run, then
 `rail next`.
@@ -124,7 +163,7 @@ lost.
 `rail work NN` runs one attempt at a ticket's agent work, the way `advance` runs the reviewer. It builds the
 brief `next` would give for the ticket, and runs only when that is a ticket's work: `TICKET_LINT`,
 `VERIFY_ASSUMPTIONS`, `IMPLEMENT`, `REVERT`, `STEP_FAILED`, `RED_CHECK`, `ANSWER_FINDINGS`, `CONFLICT`, `REBASING`,
-`SPLIT`, a sweep's `SWEEP_TICKETS` (`rail docs sweep`), or `AFTER_DROPPED` on an AUTO ticket. For any other
+`SPLIT`, a sweep's `SWEEP_TICKETS` (`rail docs sweep`), `AFTER_DROPPED`, `STUCK_CONTRACT` or `STUCK_SPLIT`. For any other
 answer, such as `SETUP_FAILED` or a `BUDGET` wait, it runs nothing and returns that answer, and so it does when
 `[worker] command` is empty. Over `[worker] daily_usd` it starts no worker and answers `BUDGET_DAY`.
 

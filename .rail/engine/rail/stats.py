@@ -10,16 +10,16 @@ import statistics
 import time
 from collections import Counter
 
-from . import flakes, gitx, timing
+from . import flakes, gitx, timing, triage
 from .project import events_path, parse_events, review_path
 from .review import Ledger, load_doc
 from .state import SHIP_STEPS
 from .ticket import TIERS, highest
-from .util import RailError, globs_overlap, parse_iso
+from .util import RailError, family, globs_overlap, parse_iso
 
 REVIEW_STEPS = ("review", "security", "refuter", "sweep")
 STEP_ORDER = ("setup", "rebase", "ticket-lint", "assumptions", "scope", "change", "rules", "migration", "size", "doc-lint",
-              "verify", "checks", "sensors", *REVIEW_STEPS, "merge")
+              "verify", "checks", "sensors", "product", "triage", *REVIEW_STEPS, "merge")
 NO_MODEL = "(not reported)"
 NO_RUNS = {"runs": 0, "cost_usd": 0.0, "blocking": 0, "fixed": 0}
 
@@ -86,7 +86,7 @@ def _first_try(t, ships):
     """No counted ship step failed before the ticket first shipped."""
     before = t.events[:t.events.index(ships[0])] if ships else t.events
     return not any(e.get("event") == "step" and e.get("result") == "fail" and e.get("counted", True)
-                   and e.get("step") in SHIP_STEPS for e in before)
+                   and family(e.get("step")) in SHIP_STEPS for e in before)
 
 
 def _amended_after_acceptance(t):
@@ -109,7 +109,8 @@ def _acts(t):
 
 def _cost(t):
     """(what the review commands reported, what the worker runs reported), in dollars."""
-    return (sum(e.get("cost_usd") or 0 for e in t.events if e.get("event") == "step" and e.get("step") in REVIEW_STEPS),
+    return (sum(e.get("cost_usd") or 0 for e in t.events if e.get("event") == "step"
+                and e.get("step") in (*REVIEW_STEPS, "triage")),
             sum(e.get("cost_usd") or 0 for e in t.events if e.get("event") == "worked"))
 
 
@@ -153,12 +154,24 @@ def _worker_of(t):
     return ":".join(part for part in (last.get("model"), last.get("effort")) if part) or NO_MODEL
 
 
-def _profiles_of(project, t):
-    """The language profiles ([[profiles]] in the config) whose paths the ticket's scope reaches."""
+def _driven(events):
+    """{surface: {'runs', 'failed'}}: how often a ship ran each surface's driving check on this ticket (the
+    `product:NAME` step events, rail docs product), and how often it failed. A check that could not run is neither."""
+    found = {}
+    for e in events:
+        if e.get("event") == "step" and (e.get("step") or "").startswith("product:") and e.get("status") == "ran":
+            row = found.setdefault(e["step"].split(":", 1)[1], {"runs": 0, "failed": 0})
+            row["runs"] += 1
+            row["failed"] += e.get("result") == "fail"
+    return found
+
+
+def _projects_of(project, t):
+    """The projects whose paths the ticket's scope reaches, as the base branch has them now (rail docs languages)."""
     accepted = next((e for e in t.events if e.get("event") == "accepted"), {})
     scope = accepted.get("scope_paths") or (sorted(t.ticket.scope) if t.ticket else [])
-    return [p["name"] for p in project.config["profiles"]
-            if any(globs_overlap(p.get("paths") or "**", path) for path in scope)]
+    return [p for p in project.layout(project.base_ref).projects
+            if any(globs_overlap(glob, path) for glob in p["paths"] for path in scope)]
 
 
 def _person_reasons(t):
@@ -173,11 +186,45 @@ def _person_reasons(t):
     return list(dict.fromkeys(reasons))
 
 
+def _refused(t, record):
+    """The kinds of a PERSON ticket a person closed without a merge, or None for any other drop. The mark keeps the
+    tier and the kinds; a drop whose mark isn't written yet still has its journal."""
+    if record.get("by") != "person":
+        return None
+    tier = record.get("tier") or highest("AUTO", *[e.get("tier") for e in t.events if e.get("event") == "accepted"],
+                                         *[e.get("to") for e in t.events if e.get("event") == "tier_raised"])
+    if tier != "PERSON":
+        return None
+    return list(record.get("kinds") or _person_reasons(t)) or ["?"]
+
+
+REFUSED_LAST, REFUSED_LEAST = 20, 3   # a kind refused this often among the last PERSON tickets is one to approve first
+
+
+def refused_kinds(project, tickets):
+    """[(kind, times)] for each kind a person closed without a merge REFUSED_LEAST times or more among the last
+    REFUSED_LAST PERSON tickets that ended, merged or dropped, and that approve_contract does not name yet. For such
+    a kind an approval of the contract before the build saves the builds a person then refuses."""
+    ended = []
+    for t in tickets.values():
+        record = t.dropped_record or (t.last("dropped") if not t.merged else None)
+        if record:
+            kinds = _refused(t, record)
+            if kinds is not None:
+                ended.append((record.get("at") or "", kinds))
+        elif t.merged and _person_reasons(t):
+            ships = [e.get("at") or "" for e in t.events if e.get("event") == "shipped"]
+            ended.append((max(ships, default=""), []))
+    times = Counter(kind for _, kinds in sorted(ended)[-REFUSED_LAST:] for kind in kinds)
+    return [(kind, n) for kind, n in sorted(times.items())
+            if n >= REFUSED_LEAST and kind not in project.config["approve_contract"]]
+
+
 def drops(tickets, start):
-    """The dropped tickets requested on or after `start`: who dropped them, and for the engine's drops at the retry
-    cap the step each stopped at. Read from the drop marks, which outlive the tickets' branches, and from the
-    journal of a drop whose mark isn't written yet."""
-    by, steps_, cost = Counter(), Counter(), 0.0
+    """The dropped tickets requested on or after `start`: who dropped them, for the engine's drops at the retry
+    cap the step each stopped at, and the PERSON tickets a person closed without a merge, by kind. Read from the
+    drop marks, which outlive the tickets' branches, and from the journal of a drop whose mark isn't written yet."""
+    by, steps_, refused, cost = Counter(), Counter(), Counter(), 0.0
     for t in tickets.values():
         record = t.dropped_record or (t.last("dropped") if not t.merged else None)
         if not record:
@@ -188,10 +235,31 @@ def drops(tickets, start):
         by[record.get("by") or "?"] += 1
         if record.get("by") == "engine":
             steps_[record.get("step") or "?"] += 1
+        refused.update(_refused(t, record) or [])
         # The mark keeps what the ticket's runs reported; a drop whose mark isn't written yet still has its journal.
         cost += record.get("cost_usd") or sum(_cost(t))
     return {"total": sum(by.values()), "by": dict(sorted(by.items())), "stuck_steps": dict(sorted(steps_.items())),
-            "cost_usd": round(cost, 4)}
+            "person_refused": dict(sorted(refused.items())), "cost_usd": round(cost, 4)}
+
+
+def stuck(tickets, start):
+    """The tickets that got a diagnosis at their retry cap (those requested on or after `start`), by its answer, and
+    how many merged afterwards: themselves, or, for a ticket that was split, every ticket that replaced it. Read from
+    the journals and, for a dropped ticket, from its drop mark."""
+    from . import triage
+    answers, merged = Counter(), 0
+    for t in tickets.values():
+        record = t.dropped_record or (t.last("dropped") if not t.merged else None) or {}
+        answer = (triage.diagnosed(triage.diagnosis(t.events)) or {}).get("answer") or record.get("diagnosis")
+        if not answer:
+            continue
+        req = next((e for e in t.events if e.get("event") == "requested"), None) or t.dropped_request
+        if start is not None and (not req or parse_iso(req["at"]).timestamp() < start):
+            continue
+        answers[answer] += 1
+        parts = [tickets.get(nn) for nn in record.get("replaced_by") or []]
+        merged += bool(t.merged or (parts and all(x is not None and x.merged for x in parts)))
+    return {"diagnosed": sum(answers.values()), "answers": dict(sorted(answers.items())), "merged_after": merged}
 
 
 def _held_a_kind(tickets):
@@ -329,10 +397,13 @@ def collect(project, tickets, since=None, states=None, now=None):
     held_days = project.config["stats"]["held_days"]
     old = (now if now is not None else time.time()) - held_days * 86400
     outcomes = {tier: _outcome_row() for tier in TIERS}
-    by_worker, by_profile, names_cause, counted = {}, {}, 0, []
+    by_worker, by_profile, by_project, names_cause, counted = {}, {}, {}, 0, []
+    by_surface, driving = {}, {}
     fixed_by_person, under = _held_a_kind(tickets), {"tickets": 0, "kinds": Counter()}
     workers, acted = {}, {"tickets": 0, "cost_usd": 0.0}  # worker runs by model and effort; tickets a person acted on
     flaky = {}  # command -> the merged tickets it was flaky on, its flakes and its runs at ship
+    gh_calls, tools = 0, {}  # GitHub REST calls on the merged tickets' events; declared tools the worker runs used
+    questions = {}           # the triage step's questions on the merged tickets, by type
     for nn, t in tickets.items():
         ships = [e for e in t.events if e.get("event") == "shipped"]
         tier = (ships[-1] if ships else t.last("accepted") or {}).get("tier")
@@ -378,6 +449,17 @@ def collect(project, tickets, since=None, states=None, now=None):
         if _acts(t):
             acted["tickets"] += 1
             acted["cost_usd"] += review_usd + worker_usd
+        gh_calls += sum(e.get("gh_calls") or 0 for e in t.events)
+        triage.count(t.events, questions)
+        for name in {name for e in t.events if e.get("event") == "worked" for name in e.get("tools") or []}:
+            _tool_row(tools, name)["tickets"] += 1
+        for e in t.events:
+            if e.get("event") == "worked":
+                for name in e.get("tools") or []:
+                    _tool_row(tools, name)["runs"] += 1
+            elif e.get("event") == "step":
+                for name in e.get("tools_down") or {}:
+                    _tool_row(tools, name)["probe_failed"] += 1
         for e in t.events:
             if e.get("event") == "worked":
                 rung = ":".join(part for part in (e.get("model"), e.get("effort")) if part) or NO_MODEL
@@ -391,8 +473,18 @@ def collect(project, tickets, since=None, states=None, now=None):
                 w["resumed"] += bool(e.get("resumed"))
                 w["resume_failed"] += bool(e.get("resume_failed"))
         names_cause += bool(t.ticket and t.ticket.get("caused_by"))
+        mine = _projects_of(project, t)
+        driven = _driven(t.events)
+        for name, seen in driven.items():
+            total = driving.setdefault(name, {"tickets": 0, "runs": 0, "failed": 0})
+            total["tickets"] += 1
+            total["runs"] += seen["runs"]
+            total["failed"] += seen["failed"]
         for out in (outcomes[tier], by_worker.setdefault(_worker_of(t), _outcome_row()),
-                    *[by_profile.setdefault(name, _outcome_row()) for name in _profiles_of(project, t)]):
+                    *[by_profile.setdefault(name, _outcome_row())
+                      for name in dict.fromkeys(p["profile"] for p in mine if p["profile"])],
+                    *[by_project.setdefault(p["name"], _outcome_row()) for p in mine],
+                    *[by_surface.setdefault(name, _outcome_row()) for name in driven]):
             out["merged"] += 1
             out["reverted"] += nn in reverted
             out["caused_fix"] += nn in caused
@@ -470,7 +562,12 @@ def collect(project, tickets, since=None, states=None, now=None):
     return {
         "since": since, "merged": merged, "left_out": len(tickets) - merged,
         "outcomes": {"held_days": held_days, "tiers": {tier: _outcome_done(row) for tier, row in outcomes.items()},
-                     "names_cause": names_cause, "by_worker": _split(by_worker), "by_profile": _split(by_profile)},
+                     "names_cause": names_cause, "by_worker": _split(by_worker), "by_profile": _split(by_profile),
+                     "by_project": _split(by_project), "by_surface": _split(by_surface)},
+        # Each surface's driving check on the merged tickets. The product step runs last, so a failure here came
+        # after verify, every Check: line and the sensors had passed on the same patch: nothing else caught it.
+        "driving": {name: dict(row, share=round(row["failed"] / row["runs"], 3) if row["runs"] else None)
+                    for name, row in sorted(driving.items())},
         "time": timing.collect(tickets, merged_at, counted),
         "dev_broken": dev_broken(tickets, merged_at, start),
         # Commands that both failed and passed on the same code, in the merged tickets: flakes of the runs counted.
@@ -480,7 +577,13 @@ def collect(project, tickets, since=None, states=None, now=None):
         # acted on cost. A session a person drives records no cost.
         "worker": {"runs": {name: _rounded(workers[name]) for name in sorted(workers)},
                    "person_acted": {"tickets": acted["tickets"], "cost_usd": round(acted["cost_usd"], 4)}},
-        "tiers": tiers, "raised": dict(raised), "drops": drops(tickets, start),
+        # What the engine asked of GitHub for the merged tickets, and the declared tools their work reached.
+        "github": {"calls": gh_calls, "calls_per_ticket": round(gh_calls / merged, 1) if merged else None},
+        "tools": dict(sorted(tools.items())),
+        # What the triage step asked about the merged tickets' patches: for each type its questions, the answers
+        # they ended with, the runs, those that gave no answer, and what the runs reported they cost.
+        "triage": {name: dict(row, cost_usd=round(row["cost_usd"], 4)) for name, row in sorted(questions.items())},
+        "tiers": tiers, "raised": dict(raised), "drops": drops(tickets, start), "stuck": stuck(tickets, start),
         # AUTO tickets a later PERSON ticket names as its cause, by that ticket's kinds: nobody was asked.
         "auto_held_a_kind": {"tickets": under["tickets"], "kinds": dict(sorted(under["kinds"].items()))},
         "base_checks": base, "adopted": adopted, "split": split, "size": {"cap": cap, **sizes},
@@ -511,8 +614,13 @@ def collect(project, tickets, since=None, states=None, now=None):
     }
 
 
+def _tool_row(tools, name):
+    return tools.setdefault(name, {"tickets": 0, "runs": 0, "probe_failed": 0})
+
+
 def _step_rank(name):
-    return STEP_ORDER.index(name) if name in STEP_ORDER else len(STEP_ORDER)
+    kind = family(name)  # a project's own verify:NAME stands where verify does
+    return STEP_ORDER.index(kind) if kind in STEP_ORDER else len(STEP_ORDER)
 
 
 def _rounded(row):
@@ -593,7 +701,19 @@ def render_drops(data):
     if found["stuck_steps"]:
         line += " The engine's drops, by the step that kept failing: " + ", ".join(
             f"{step} {n}" for step, n in found["stuck_steps"].items()) + "."
+    if found["person_refused"]:
+        line += " PERSON tickets a person closed without a merge, by kind: " + ", ".join(
+            f"{kind} {n}" for kind, n in found["person_refused"].items()) + "."
     return [line]
+
+
+def render_stuck(data):
+    found = data["stuck"]
+    if not found["diagnosed"]:
+        return []
+    return [f"Stuck tickets that got a diagnosis: {found['diagnosed']}"
+            f" ({', '.join(f'{answer} {n}' for answer, n in found['answers'].items())}). Merged afterwards, themselves"
+            f" or through the tickets that replaced them: {found['merged_after']}."]
 
 
 def render_flakes(data):
@@ -603,6 +723,16 @@ def render_flakes(data):
     return ["", *_table(["FLAKES", "tickets", "flakes", "runs", "share"], [
         [name if len(name) <= 60 else name[:57] + "...", r["tickets"], r["flakes"], r["runs"], _pct(r["share"])]
         for name, r in rows.items()])]
+
+
+def render_driving(data):
+    rows = data.get("driving") or {}
+    if not rows:
+        return []
+    return ["", *_table(["DRIVING CHECKS", "tickets", "runs", "failed", "share"], [
+        [name, r["tickets"], r["runs"], r["failed"], _pct(r["share"])] for name, r in rows.items()]),
+        "A driving check runs after verify, every Check: line and the sensors passed, so nothing else caught a failure"
+        " here."]
 
 
 def render_worker(data):
@@ -622,6 +752,37 @@ def render_worker(data):
         lines.append(f"Merged tickets a person acted on: {acted['tickets']}, whose runs reported"
                      f" ${acted['cost_usd']:.2f}.")
     return lines
+
+
+def render_tools(data):
+    """The declared tools the merged tickets' worker runs used, and the probes that failed after a failed step."""
+    rows = data["tools"]
+    if not rows:
+        return []
+    return ["", *_table(["TOOLS", "tickets", "worker runs", "probe failed"], [
+        [name, r["tickets"], r["runs"], r["probe_failed"]] for name, r in rows.items()])]
+
+
+def render_triage(data):
+    """The questions the triage step asked about the merged tickets' patches, by type, with each answer's share."""
+    rows = data["triage"]
+    if not rows:
+        return []
+
+    def answers(row):
+        total = sum(row["answers"].values())
+        return ", ".join(f"{name} {n} ({n / total:.0%})" for name, n in sorted(row["answers"].items(), key=lambda x: -x[1]))
+
+    return ["", *_table(["TRIAGE", "questions", "runs", "no answer", "cost"], [
+        [name, r["questions"], r["runs"], r["no_answer"], f"${r['cost_usd']:.2f}"] for name, r in rows.items()]),
+        *[f"{name}: {answers(r)}." for name, r in rows.items() if r["answers"]]]
+
+
+def render_github(data):
+    found = data["github"]
+    if not found["calls"]:
+        return []
+    return [f"GitHub REST calls: {found['calls']}, {found['calls_per_ticket']:g} for each merged ticket."]
 
 
 def render_sources(data):
@@ -663,7 +824,8 @@ def render_outcomes(data):
         lines.append(f"Failed dev deploys reverted: {broken['reverts']}, a median of {broken['median_minutes']:g} minutes"
                      f" from the smoke check's issue to the revert's merge.")
     head = ["merged", "reverted", "caused a fix", "first try", "cost each"]
-    for title, split in (("BY WORKER", out["by_worker"]), ("BY LANGUAGE", out["by_profile"])):
+    for title, split in (("BY WORKER", out["by_worker"]), ("BY LANGUAGE", out["by_profile"]),
+                         ("BY PROJECT", out.get("by_project") or {}), ("BY SURFACE", out.get("by_surface") or {})):
         if split:
             lines += ["", *_table([title, *head], [
                 [name, r["merged"], r["reverted"], r["caused_fix"], r["first_try"], _money(r["cost_per_ticket"])]
@@ -674,7 +836,7 @@ def render_outcomes(data):
 def render(data):
     when = f" since {data['since']}" if data["since"] else ""
     if not data["merged"]:
-        grill = render_drops(data) + render_sources(data) + render_grilling(data)
+        grill = render_drops(data) + render_stuck(data) + render_sources(data) + render_grilling(data)
         if grill:
             return "\n".join([f"Rail stats: no ticket has merged{when} yet.", *grill])
         return f"No ticket has merged{when}, so there is nothing to count yet."
@@ -714,7 +876,7 @@ def render(data):
         lines.append(f"AUTO tickets over [size] cap of {data['size']['cap']}: {over['merged']} merged,"
                      f" {over['reverted_or_fixed']} reverted or named in a later ticket's caused_by. Under it:"
                      f" {under['merged']} merged, {under['reverted_or_fixed']}.")
-    lines += render_drops(data)
+    lines += render_drops(data) + render_stuck(data)
     failed = [[name, s["runs"], s["failed"], s["could_not_run"]] for name, s in data["steps"].items()
               if s["failed"] or s["could_not_run"]]
     lines.append("")
@@ -724,10 +886,14 @@ def render(data):
         lines.append("No step failed.")
     if data["consults"]:
         lines.append(f"Consult ran {data['consults']} times.")
+    lines += render_github(data)
     lines += render_guides(data)
     lines += timing.render(data["time"], _table)
     lines += render_flakes(data)
+    lines += render_driving(data)
     lines += render_worker(data)
+    lines += render_tools(data)
+    lines += render_triage(data)
     if not review["roles"]:
         return "\n".join(lines + ["", "No review ran.", *render_sources(data), *render_grilling(data)])
     roles = review["roles"]

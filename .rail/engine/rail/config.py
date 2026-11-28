@@ -27,12 +27,16 @@ DEFAULTS = {
     "base_branch": "main",
     "person_paths": [".rail/bin/**", ".rail/engine/**", ".rail/config.toml", ".rail/sensors/**"],  # the kind `controls`
     "migration_paths": ["**/migrations/**"],  # the kind `data-loss`
+    # Kinds whose tickets wait for a person's approval of the contract before the build. Empty: a person acts once
+    # on a PERSON ticket, at the merge.
+    "approve_contract": [],
     # Paths that hold each kind of change a revert doesn't undo (rail docs kinds).
     "kinds": {kind: [".github/workflows/**", ".claude/**"] if kind == "runs-with-secrets" else [] for kind in KINDS},
     "commands": {"setup": "", "verify": "", "provision": "", "timeout_secs": 900, "setup_timeout_secs": 0,
                  "verify_timeout_secs": 0, "base_checks": True},
     "size": {"cap": 600, "exclude": []},
     "review": {"command": REVIEW_COMMAND, "model": "", "skip_paths": []},
+    "triage": {"command": "", "model": ""},
     "retry": {"budget": 2, "cap": 5},
     "consult": {"command": "claude -p --safe-mode --effort high --autocompact 400000 --tools Read,Grep,Glob", "model": ""},
     "claim": {"stale_minutes": 30, "save_minutes": 10},
@@ -51,16 +55,21 @@ DEFAULTS = {
     "init": {"skill_dirs": [".claude/skills"], "other_manifests": []},
     "sensors": [],
     "tools": {},
-    "profiles": [],
+    "projects": [],
+    # How the product is started, and each way users reach it with the script that drives it (rail docs product).
+    "product": {"start": "", "ready": "", "seed": "", "stop": "", "ready_secs": 120},
+    "surfaces": [],
 }
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 RULE_KEYS = {"id": str, "files": str, "forbid": list, "only_in": str, "allow": list, "fix": str, "why": str,
              "flag": bool}
-PROFILE_KEYS = {"name": str, "paths": str}
+PROJECT_KEYS = {"name": str, "paths": list, "setup": str, "verify": str, "uses": list}
 SENSOR_KEYS = {"id": str, "paths": list, "command": str, "ok_exit": list, "violations_exit": list, "fix": str}
+SURFACE_KEYS = {"name": str, "kind": str, "projects": list, "check": str}
 # Arrays of tables: each item's keys and types, and the key every item needs.
-TABLE_ARRAYS = {"rules": (RULE_KEYS, "id"), "profiles": (PROFILE_KEYS, "name"), "sensors": (SENSOR_KEYS, "id")}
+TABLE_ARRAYS = {"rules": (RULE_KEYS, "id"), "projects": (PROJECT_KEYS, "name"), "sensors": (SENSOR_KEYS, "id"),
+                "surfaces": (SURFACE_KEYS, "name")}
 
 
 def _suggest(key, known):
@@ -119,6 +128,7 @@ def _check_ladder(config):
 def timeout(config, step):
     """The seconds a command may run: setup and verify may have a limit of their own; 0, and every other command,
     takes timeout_secs."""
+    step = step.split(":", 1)[0]  # a project's own setup:NAME and verify:NAME take the same limits
     return config["commands"].get(f"{step}_timeout_secs") or config["commands"]["timeout_secs"]
 
 
@@ -148,6 +158,16 @@ def load(root):
         else:
             raise RailError(f"config: unknown key '{key}'{_suggest(key, DEFAULTS)}")
     _check_ladder(config)
+    for kind in config["approve_contract"]:
+        if kind not in KINDS:
+            raise RailError(f"config: approve_contract names '{kind}', which is no kind{_suggest(kind, KINDS)}."
+                            f" The kinds: {', '.join(KINDS)}")
+    for n, entry in enumerate(config["projects"]):
+        for key in ("paths", "uses"):
+            if not all(isinstance(item, str) for item in entry.get(key, [])):
+                raise RailError(f"config: projects[{n}].{key} must be a list of strings")
+        if not entry["name"].strip() or entry["name"] in [e["name"] for e in config["projects"][:n]]:
+            raise RailError(f"config: projects[{n}] needs a name no other entry has; got '{entry['name']}'")
     for n, sensor in enumerate(config["sensors"]):
         if not sensor.get("command", "").strip():
             raise RailError(f"config: sensors[{n}] needs a command")
@@ -156,4 +176,25 @@ def load(root):
                 raise RailError(f"config: sensors[{n}].{key} must be a list of exit codes")
         if not all(isinstance(path, str) for path in sensor.get("paths", [])):
             raise RailError(f"config: sensors[{n}].paths must be a list of strings")
+    from . import product
+    for n, surface in enumerate(config["surfaces"]):
+        if not surface["name"].strip() or ":" in surface["name"] or "/" in surface["name"] \
+                or surface["name"] in [s["name"] for s in config["surfaces"][:n]]:
+            raise RailError(f"config: surfaces[{n}] needs a name no other surface has, with no ':' or '/' in it;"
+                            f" got '{surface['name']}'")
+        if surface.get("kind") not in product.KINDS:
+            raise RailError(f"config: surfaces[{n}].kind is '{surface.get('kind', '')}', which is no kind of surface"
+                            f"{_suggest(surface.get('kind', ''), product.KINDS)}. The kinds: {', '.join(product.KINDS)}")
+        if not all(isinstance(name, str) for name in surface.get("projects", [])):
+            raise RailError(f"config: surfaces[{n}].projects must be a list of strings")
+        path = product.check_path(surface)
+        if path.startswith(("/", "..")):
+            raise RailError(f"config: surfaces[{n}].check is the path of a script in the repository; got"
+                            f" '{surface['check']}'")
+        # A driving check is a test: a change that edits one is held against the base's version of it (rail docs
+        # triage). Nothing is written: the path counts for as long as the surface names it.
+        if path and path not in config["tests"]["paths"]:
+            config["tests"]["paths"] = [*config["tests"]["paths"], path]
+    if config["product"]["ready_secs"] <= 0:
+        raise RailError("config: product.ready_secs must be above 0")
     return config

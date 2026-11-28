@@ -124,11 +124,6 @@ class Ledger:
                 found.append(fid)
         return found
 
-    def disputed_again(self):
-        """Disputed after a refuter upheld them: the agent can't fix them, so a person decides."""
-        return [fid for fid in self.findings if self.outcome(fid) == "open" and self.last(fid).get("disputed")
-                and self.upheld_before(fid)]
-
     def next_id(self):
         numbers = [int(fid[1:]) for fid in self.findings if fid[1:].isdigit()]
         return f"F{max(numbers, default=0) + 1}"
@@ -156,32 +151,43 @@ class Ledger:
         return None
 
     def complete(self, patch_id, tier):
-        return not self.unanswered() and not self.disputed() and not self.disputed_again() \
-            and self.needed_run(patch_id, tier) is None
+        return not self.unanswered() and not self.disputed() and self.needed_run(patch_id, tier) is None
 
     def asked_for_person(self):
-        """What review and security runs found that a revert doesn't undo, each item once, as "kind: file:line: why".
-        A run stored by an older engine may hold a `needs_person` sentence instead."""
+        """What review and security runs found that a revert doesn't undo, each item once, as "kind: file:line: why"."""
         found = []
         for r in self.doc["runs"]:
             found += [kind_line(k) for k in r.get("kinds") or [] if isinstance(k, dict)]
-            if r.get("needs_person"):
-                found.append(r["needs_person"])
         return list(dict.fromkeys(found))
 
-    def describe(self, fid, with_answer=True, scripts=False):
+    def fact(self, fid):
+        """One finding as plain values: what the reviewer wrote (id, severity, file, line, claim, check, evidence),
+        the role that reported it, and its last answer once it has one."""
         f = self.findings[fid]
-        where = f"{f.get('file')}:{f['line']}" if f.get("line") else f.get("file")
-        text = f"{fid} ({f.get('severity')}, {f.get('role')}) {where}: {f.get('claim')}"
-        if f.get("evidence"):
-            text += f"\n    evidence: $ {f['evidence'].get('command')}\n    {tail(f['evidence'].get('output', ''), 8, 600)}"
-            for path, script in (f["evidence"].get("scripts") or {}).items() if scripts else ():
-                text += f"\n    {path}, the reviewer's scratch file (gone from the worktree):\n" + \
-                        "\n".join("      " + line for line in script.splitlines())
-        if with_answer and f["history"]:
+        found = {key: f[key] for key in ("id", "severity", "role", "file", "line", "claim", "check", "evidence")
+                 if f.get(key) is not None}
+        if f["history"]:
             last = self.last(fid)
-            text += f"\n    now {last.get('outcome')} (by {last.get('by')})" + (f": {last.get('reason')}" if last.get("reason") else "")
-        return text
+            found["answer"] = {key: last[key] for key in ("outcome", "by", "reason") if last.get(key)}
+        return found
+
+    def describe(self, fid, with_answer=True, scripts=False):
+        return describe_finding(dict(self.fact(fid), id=fid), with_answer, scripts)
+
+
+def describe_finding(f, with_answer=True, scripts=False):
+    """A finding's lines in a brief, from its plain values (Ledger.fact)."""
+    where = f"{f.get('file')}:{f['line']}" if f.get("line") else f.get("file")
+    text = f"{f.get('id')} ({f.get('severity')}, {f.get('role')}) {where}: {f.get('claim')}"
+    if f.get("evidence"):
+        text += f"\n    evidence: $ {f['evidence'].get('command')}\n    {tail(f['evidence'].get('output', ''), 8, 600)}"
+        for path, script in (f["evidence"].get("scripts") or {}).items() if scripts else ():
+            text += f"\n    {path}, the reviewer's scratch file (gone from the worktree):\n" + \
+                    "\n".join("      " + line for line in script.splitlines())
+    if with_answer and f.get("answer"):
+        last = f["answer"]
+        text += f"\n    now {last.get('outcome')} (by {last.get('by')})" + (f": {last.get('reason')}" if last.get("reason") else "")
+    return text
 
 
 # --- the brief -----------------------------------------------------------------------------
@@ -254,6 +260,42 @@ def first_contract(project, t):
             f"scope_paths: {', '.join(accepted.get('scope_paths') or [])}.", ""]
 
 
+STATUS_SAID = {"M": "edited", "A": "new in this change", "D": "deleted"}
+
+
+def checks_changed(project, t, ref, patch_id):
+    """The lines of the brief's section on what the change does to the things that check it: each changed file
+    under [tests] paths, with whether the base had it; each changed REVIEW.md; what the checks did with the base's
+    version of the tests (the base_tests event); and each answer the triage step got about them. [] when there is
+    nothing of the kind."""
+    from . import triage
+    from .steps import test_changes
+    lines = []
+    for kind, old, new in test_changes(project, ref):
+        what = "review guidance" if os.path.basename(new or old) == "REVIEW.md" else "a test file"
+        lines.append(f"- {new or old}: {what}, " + (f"renamed from {old}, which the base had" if kind == "R" else
+                                                    STATUS_SAID[kind] + (", and the base had it" if kind == "M" else "")))
+    ran = triage.base_tests_of(t.events, patch_id)
+    if ran:
+        results = ", ".join(f"`{c['command']}` {c['result']}" for c in ran.get("commands") or [])
+        lines.append(f"- With the base branch's version of {', '.join(ran.get('files') or [])} in place: {results}.")
+    for q in triage.asked(t.events):
+        if q.get("patch_id") == patch_id and q.get("type") == "old-test" and q["answer"]:
+            a = q["answer"]
+            lines.append(f"- A triage run was asked about that ({q['id']}) and answered `{a.get('answer')}`: {a.get('reason')}"
+                         + (f" It named: {a['evidence']}" if a.get("evidence") else ""))
+    return lines
+
+
+def unchecked(project, ref):
+    """The files of the change that are inside no project, in a folder the engine asks about (rail docs languages):
+    no check read them."""
+    here = project.layout(ref)
+    folders = here.uncovered()
+    return [path for path in project.changed_files(ref) if path in here.tree.names and not here.owners(path)
+            and any(path.startswith(folder + "/") for folder in folders)]
+
+
 def brief(project, f, role, ledger, disputed=None):
     t, ref = f.t, f.t.ref
     ticket_text = gitx.read_blobs([f"{ref}:{ticket_path(t.id)}"], project.root)[f"{ref}:{ticket_path(t.id)}"] or ""
@@ -279,7 +321,11 @@ def brief(project, f, role, ledger, disputed=None):
     from . import sensors
     marked = sensors.markers(project, ref)
     from . import tools
-    reviewer_tools = tools.lines(project, review=True)
+    reviewer_tools = tools.lines(tools.declared(project, review=True), review=True)
+    checked = checks_changed(project, t, ref, patch)
+    loose = unchecked(project, ref)
+    from . import product
+    driven = product.brief_lines(product.evidence_of(project, ref, t.id, patch))
     parts = [
         f"# Review brief: ticket {t.id}, {f.tier}", "", f"This run's job: {job}", "",
         "## The ticket", ticket_text.strip(), "",
@@ -293,6 +339,23 @@ def brief(project, f, role, ledger, disputed=None):
            "Each line below tells a sensor that its violation there is wrong or accepted. Judge the reason: a marker"
            " with no reason that holds is a finding.", *[f"- {line}" for line in marked], ""]
           if marked and role in ("review", "security") else []),
+        # Not tested with a model run: the wording of this section.
+        *(["## Changes to what checks this change",
+           "The change edits these itself. A test that was weakened until it passed, or guidance that was loosened, is"
+           " a finding unless the contract asks for the new behaviour.", *checked, ""]
+          if checked and role in ("review", "security") else []),
+        # Not tested with a model run: the wording of this section.
+        *(["## Files of this change that no check read",
+           "These files are inside no project of the repository, so no command checked them at ship. What they do is"
+           " yours to read. When a file is of a kind a revert does not undo, such as infrastructure code or a schema,"
+           " list it in `kinds`.", *[f"- {path}" for path in loose], ""]
+          if loose and role in ("review", "security") else []),
+        # Not tested with a model run: the wording of this section.
+        *(["## What the product did",
+           "The product was started with this change in it, and the driving check of each surface the change reaches"
+           " ran against it and passed. Below is what each check wrote down. Hold what the change says it does against"
+           " it: a behaviour the ticket asks for that no line below shows was not driven.", *driven, ""]
+          if driven and role in ("review", "security") else []),
         *(["## Tools", *reviewer_tools, ""] if reviewer_tools else []),
         "## The diff", "```diff", diff, "```", "",
         "## Areas this change touches", "| Area | Paths | Holds |", "|---|---|---|", rows, "",

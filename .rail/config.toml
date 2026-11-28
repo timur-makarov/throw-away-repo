@@ -3,24 +3,27 @@
 
 base_branch = "main"                      # reader: claim, ship, CI, merge
 # A ticket is AUTO or PERSON. AUTO: the engine accepts its contract, the reviewer checks the change, and the engine
-# merges it. PERSON, only for a change a revert doesn't undo (rail docs kinds): a person approves the contract and
-# merges; a security seat reviews as well.
+# merges it. PERSON, only for a change a revert doesn't undo (rail docs kinds): the engine accepts its contract too,
+# a security seat reviews as well, and a person merges it. That merge is the one act a PERSON ticket takes.
 # reader: add and amend (matched against scope_paths) and ship (changed files). A ticket that touches one is PERSON
 person_paths = [".rail/bin/**", ".rail/engine/**", ".rail/config.toml", ".rail/sensors/**"]   # the kind controls: Rail's own gates
-migration_paths = ["**/migrations/**", "**/alembic/versions/**"]    # the kind data-loss; tickets touching them need reversibility and rollback
+migration_paths = ["**/migrations/**"]    # the kind data-loss; tickets touching them need reversibility and rollback
+approve_contract = []                     # reader: add, next and amend. Kind ids (rail docs kinds): a PERSON ticket of one
+                                          # waits for a person to approve its contract before the build. Empty: none does
 
 [kinds]                                   # reader: add, amend and ship. A ticket whose scope or changed files match is
                                           # PERSON. Each key is a kind's id (rail docs kinds), each value its paths here
 runs-with-secrets = [".github/workflows/**", ".claude/**"]
-access = ["shop/auth.py"]                 # who may read, write or delete
-data-shape = ["shop/store.py"]            # the keys of the stored records
+# access = ["src/auth/**"]
+# data-shape = ["db/schema/**"]
 
 [commands]
-setup = ''                                # reader: claim (after each worktree is made) and CI
-verify = '''python3 -m pytest -q && ruff check . && gitleaks git --no-banner --redact -v --log-opts="$RAIL_BASE..HEAD" . && { git diff --quiet "$RAIL_BASE" HEAD -- requirements-dev.txt pyproject.toml || pip-audit -r requirements-dev.txt; }'''
-                                          # reader: ship and CI. The whole project: tests, lint, a secret scan, a dependency scan
-provision = '''python3 -m pip install --quiet --break-system-packages -r requirements-dev.txt pip-audit && { command -v gitleaks >/dev/null || { curl -fsSL -o /tmp/gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.24.2/gitleaks_8.24.2_linux_x64.tar.gz && echo 'fa0500f6b7e41d28791ebc680f5dd9899cd42b58629218a5f041efa899151a8e  /tmp/gitleaks.tgz' | sha256sum -c - && tar -xzf /tmp/gitleaks.tgz -C /usr/local/bin gitleaks && rm /tmp/gitleaks.tgz; }; }'''
-                                          # reader: rail provision, next in a cloud session, and CI. Installs, as root, what the
+setup = ""                                # reader: claim (after each worktree is made) and CI, after each project's own
+verify = 'gitleaks git --no-banner --redact -v --log-opts="$RAIL_BASE..HEAD"'                               # reader: ship and CI, after each project's own. What belongs to the whole
+                                          # repository, such as a secret scan over the branch's commits. The projects are
+                                          # worked out from the tracked manifests, each with its language's setup and
+                                          # verify: rail doctor prints them (rail docs languages)
+provision = '''python3 -m pip install --quiet --break-system-packages uv==0.11.32 ruff==0.16.9 basedpyright==1.40.2 pytest==9.1.1 pip-audit==2.10.1 && { command -v gitleaks >/dev/null || { curl -fsSL -o /tmp/gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.24.2/gitleaks_8.24.2_linux_x64.tar.gz && echo 'fa0500f6b7e41d28791ebc680f5dd9899cd42b58629218a5f041efa899151a8e  /tmp/gitleaks.tgz' | sha256sum -c - && tar -xzf /tmp/gitleaks.tgz -C /usr/local/bin gitleaks && rm /tmp/gitleaks.tgz; }; }'''                            # reader: rail provision, next in a cloud session, and CI. Installs, as root, what the
                                           # checks need on a machine made for the work; never run on a person's own computer
 timeout_secs = 900                        # reader: every command run: setup, verify, each check, each review run
                                           # Every command runs through bash -o pipefail: a failure anywhere in a pipe
@@ -35,11 +38,13 @@ base_checks = true                        # reader: next, at a ticket's first cl
 
 [size]                                    # reader: ship and CI; changed lines, generated files and lockfiles excluded
 cap = 600                                 # an AUTO change over this is offered a split once; size raises no tier
-exclude = ["**/*_pb2.py", "**/*_pb2_grpc.py"]
+exclude = []
 
-[tests]                                   # reader: nothing yet. Globs of the files that hold tests and their runner's
-                                          # settings; rail init fills it from the language profiles (rail docs languages)
-paths = ["**/tests/**", "**/test_*.py", "**/*_test.py", "**/conftest.py", "**/pytest.ini"]
+[tests]                                   # reader: ship and the review. Globs of the files that hold tests and their
+                                          # runner's settings, besides the ones each project's language brings. When a
+                                          # change edits one the base has, ship runs the checks once more with the
+                                          # base's version (rail docs triage)
+paths = []
 
 [retry]
 budget = 2                                # reader: next and advance; the same failure in a row at one step, then
@@ -52,14 +57,15 @@ cap = 5                                   # reader: next and advance; failures a
 ladder = ["claude-sonnet-5-5:medium", "claude-sonnet-5-5:high", "claude-opus-5-5:medium"]
 person_ladder = ["claude-opus-5-5:medium", "claude-opus-5-5:high"]   # a PERSON ticket starts higher
 contract = "claude-opus-5-5:high"         # writing a ticket's contract (TICKET_LINT), filing a sweep's tickets
-                                          # (SWEEP_TICKETS) and deciding on a dropped after (AFTER_DROPPED); empty:
+                                          # (SWEEP_TICKETS), deciding on a dropped after (AFTER_DROPPED), and the
+                                          # diagnosis of a stuck ticket with what it asks of the contract; empty:
                                           # the ladder's rung
 # reader: work; the worker rail work starts in the answer's cwd, with the brief on stdin and RAIL_MODEL, RAIL_EFFORT and
 # RAIL_SESSION (a session to resume, or empty) set. Every flag lives here: --max-turns and --max-budget-usd end one run
 # where the CLI honours them (not every version honours --max-turns); timeout_minutes is the bound every run has.
 # --autocompact 400000 makes the worker summarise its context before it reaches 400,000 tokens, not near the model's
 # full window (the reviewer's command has the same flag)
-command = '''claude -p --output-format stream-json --verbose ${RAIL_MODEL:+--model "$RAIL_MODEL"} ${RAIL_EFFORT:+--effort "$RAIL_EFFORT"} --permission-mode auto --permission-prompts none --max-turns 300 --max-budget-usd 15 --autocompact 400000 ${RAIL_SESSION:+--resume "$RAIL_SESSION"}'''
+command = 'python3 "$RAIL_STAND_INS/fake_worker.py"'
 timeout_minutes = 90                      # reader: work; one worker run, wall clock. Keep it under the Bash tool's
                                           # BASH_MAX_TIMEOUT_MS in .claude/settings.json
 ticket_usd = 40                           # reader: next; dollars the runs of one ticket (worker and review) may report
@@ -71,7 +77,8 @@ daily_usd = 0                             # reader: next, work; dollars the runs
 after = 20                                # reader: next; changes merged with no review since the last sweep:
                                           # tickets inside [review] skip_paths, and commits with no ticket
 every = 20                                # reader: next; tickets merged since the last sweep, reviewed or not. The sweep
-                                          # then gathers the findings reviewers parked and the checks they proposed. 0: off
+                                          # then reads the areas they changed, with one review run, and gathers what
+                                          # the tickets left behind. 0: off
 
 [stats]
 held_days = 14                            # reader: stats; a merged ticket counts as held once it has been merged
@@ -85,12 +92,16 @@ ignore = []
 # the command runs through bash -o pipefail, as every command here does; --json-schema takes the schema's text, not a
 # path. RAIL_REVIEW_PROMPT and RAIL_REVIEW_SCHEMA are the paths of .rail/engine/reviewer.md and review-v1.json as the
 # base branch has them, so a ticket can't rewrite the prompt of its own review. The engine resets the worktree afterwards
-command = '''claude -p --safe-mode --effort high --autocompact 400000 --system-prompt-file "$RAIL_REVIEW_PROMPT" --tools Read,Grep,Glob,Bash,Edit,Write --allowedTools Bash,Edit,Write --disallowedTools 'Bash(git push *)' --output-format json --json-schema "$(cat "$RAIL_REVIEW_SCHEMA")"'''
+command = 'python3 "$RAIL_STAND_INS/fake_reviewer.py"'
 
 model = "claude-opus-5-5"                 # the model the reviewer, refuter and security seat run on; empty is the
                                           # CLI's default. The effort is --effort in the command
 skip_paths = []                           # an AUTO change gets no reviewer when every file it changes matches one of
                                           # these, such as ["docs/**"]. The paths decide, not the ticket's author
+
+[triage]                                  # reader: advance; the run that answers a question the engine raises about a
+command = ""                              # shipped patch, before any review (rail docs triage). It runs as a review
+model = ""                                # does, with the same two variables. Empty: [review]'s command and model
 
 [claim]
 stale_minutes = 30                        # reader: next; another session's work with no journal event for this long is
@@ -103,7 +114,7 @@ save_minutes = 10                         # reader: advance, rail save and rail 
                                           # .claude/settings.json; keep the two the same
 
 [consult]                                 # reader: the consult pack; read-only, with the brief on stdin
-command = "claude -p --safe-mode --effort high --autocompact 400000 --tools Read,Grep,Glob"
+command = 'python3 "$RAIL_STAND_INS/fake_reviewer.py" --consult'
 model = "claude-fable-5-2"                # the model consult runs on; empty is the CLI's default. The effort is
                                           # --effort in the command
                                           # point it at another vendor's CLI when you have one; claude is labelled same-model
@@ -112,8 +123,8 @@ model = "claude-fable-5-2"                # the model consult runs on; empty is 
 skill_dirs = [".claude/skills"]           # reader: init; the folders the skills are written to. An agent other than
                                           # Claude Code reads SKILL.md files from its own folder: add it here and
                                           # run rail init again. The skill pages in [guides] name the first
-other_manifests = []                      # reader: init, doctor and the sweep; globs of tracked manifests that mark no
-                                          # code of the project's own, such as a package.json kept for a formatter
+other_manifests = []                      # reader: every command that works out the projects; globs of tracked manifests
+                                          # that mark no project, such as a package.json kept for a formatter
 
 [guides]                                  # reader: next and advance; a page whose text the brief carries when its
                                           # situation applies, the whole page or each #Heading section named. A
@@ -126,6 +137,16 @@ conflict = ".rail/engine/guides/conflict.md"
 contract = ".claude/skills/rail-blast-radius/SKILL.md"
 split = ".claude/skills/rail-slice/SKILL.md#2. Three tests for each draft#When the engine offered the split"
 setup = ".claude/skills/rail-verify/SKILL.md"
+
+# [[projects]]                            # reader: claim, ship, CI and doctor; only what the tracked manifests don't show.
+# name = "web"                            # An entry with a found project's name changes it: its own verify in the
+# verify = "pnpm run check"               # default's place, and a dependency no import shows (a change in api then
+# uses = ["api"]                          # runs web's checks too)
+#
+# [[projects]]                            # An entry with a new name declares a part no manifest marks, with the
+# name = "infra"                          # commands that check it; they run at the repository's root
+# paths = ["infra/**"]
+# verify = "terraform fmt -check -recursive infra && terraform -chdir=infra validate"
 
 # [tools.payments]                        # reader: next, review and doctor; one table for each thing the work
 # use = "The payment service in test mode: create customers and charges in checks"   # reaches outside the
@@ -141,6 +162,19 @@ setup = ".claude/skills/rail-verify/SKILL.md"
 # ok_exit = [0]                           # no violations
 # violations_exit = [1]                   # violations printed, one a line: path:line: message
 # fix = "Call the code that already does this, or move both copies into one function."
+
+# [product]                               # reader: ship and CI, the product step, and doctor (rail docs product)
+# start = "scripts/start.sh"              # starts the product in the ticket's worktree and returns; RAIL_TICKET is set
+# ready = "scripts/ready.sh"              # exits 0 once the product answers; changes nothing
+# seed = "scripts/seed.sh"                # loads test data and the test identity from files in the repository
+# stop = "scripts/stop.sh"                # stops what start started; run whatever failed
+# ready_secs = 120                        # how long ready may take before the product counts as not started
+
+# [[surfaces]]                            # reader: ship and CI, the product step, and doctor; one way users reach
+# name = "web"                            # the product, and the script that drives it
+# kind = "web"                            # web, api, cli, agent, data, integration or mobile
+# projects = ["frontend", "backend"]      # a change that reaches one of these projects runs this surface's check
+# check = ".rail/checks/web.sh"           # writes what it saw into $RAIL_EVIDENCE; counts as a test
 
 [[rules]]                                 # reader: ship and CI; structure rules on added lines (rail docs rules)
 id = "no-new-suppressions"
@@ -166,13 +200,15 @@ forbid = ["TODO:", "FIXME:", "TODO()", "FIXME()", "TODO(NN)", "FIXME(NN)", "# TO
 allow = [".claude/**", ".rail/engine/**"] # the guides and the docs write the marker's form
 fix = "File the work with rail add, then write TODO(NN): with that ticket's number and what is left. Or do it now."
 
-[[profiles]]                              # written by rail init from the manifests it found (rail docs languages)
-name = "python"
-paths = "**"
+[product]
+start = "python3 .rail/checks/start.py"
+ready = "python3 .rail/checks/ready.py"
+seed = "python3 .rail/checks/seed.py"
+stop = "python3 .rail/checks/stop.py"
+ready_secs = 120
 
-[[rules]]                                 # from the python profile
-id = "no-new-python-suppressions"
-files = "**/*.py"
-forbid = ["# type: ignore", "# pyright: ignore", "@pytest.mark.skip", "@pytest.mark.xfail"]
-fix = "Fix the cause instead of silencing the check."
-why = "the Python profile: a type checker silenced, or a test skipped or expected to fail"
+[[surfaces]]
+name = "api"
+kind = "api"
+projects = ["root"]
+check = ".rail/checks/api.py"

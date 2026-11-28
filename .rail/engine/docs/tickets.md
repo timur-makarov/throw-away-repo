@@ -21,6 +21,7 @@ after = ["12"]                     # waits for 12 to merge
 caused_by = ""                     # on a fix ticket
 external_id = "github#123"
 kind = ""                          # "revert" on a ticket that takes another one out; then reverts = "NN"
+priority = ""                      # "first": rail next takes it before the others
 +++
 
 ## Why
@@ -42,7 +43,9 @@ kind = ""                          # "revert" on a ticket that takes another one
   (`rail docs loop`). That is only recorded, and never stops the ticket.
 - **ASSUMED rows** are verified after the claim: change `ASSUMED:` to `VERIFIED:` and say how. A row
   nobody can check in the code or the docs is a choice: the worker decides it and writes `VERIFIED: decided,
-  not checked:`, the reason, and what it costs if wrong. An open row blocks ship.
+  not checked:`, the reason, and what it costs if wrong. An open row blocks ship. At ship each such row raises
+  the triage question `decided`: a run that did not write the row says whether it is a choice, can be checked,
+  or belongs in the contract (`rail docs triage`).
 - **Look at** is written before ship: what a reader of the change should check. Two kinds of line there are
   read by the engine: `not tested: X, because Y`, and `Noticed:` for a problem seen outside the ticket and left
   alone.
@@ -51,7 +54,9 @@ kind = ""                          # "revert" on a ticket that takes another one
   Look at) never fails the scope check. That holds for the ticket's own file only. Another ticket's file on
   its branch fails the scope check: a new ticket comes in through `rail add`, on its own branch.
 - **The tier** says who accepts the contract and who merges. On `AUTO` the engine does both, after the
-  checks and the review. On `PERSON` a person approves the contract and merges. A person is asked only about
+  checks and the review. On `PERSON` the engine accepts the contract too, and a person merges: that is the one act a
+  PERSON ticket takes, unless the project names its kind in `approve_contract`, and then a person approves the
+  contract before the build as well (`rail docs kinds`). A person is asked only about
   what a revert doesn't undo: write `PERSON` when the change does something of a kind in `rail docs kinds`, and
   name it in `person_reason`: the kind's id, a colon, and where, such as `"access: auth/refresh.py"`, with
   `"; "` between several. Ticket lint fails a PERSON ticket without one, or with a part that names no kind. The engine makes a ticket PERSON by itself in three cases: its
@@ -89,7 +94,8 @@ another ticket months later. So the engine puts what was learned into the brief,
 - **Work left for later names its ticket.** The seed rule `todo-names-its-ticket` refuses a new `TODO:` or
   `FIXME:` with no number: file the work with `rail add`, then write `TODO(NN): what is left`. `SHORTCUT(NN)`
   names the ticket that cut the corner; `TODO(NN)` names the one that will do the work. The rule is a text
-  match (`rail docs rules`): it doesn't check that ticket NN exists.
+  match (`rail docs rules`): it doesn't check that ticket NN exists. When ticket NN merged or was dropped and
+  the comment still stands, the sweep lists it for a removal ticket (`rail docs sweep`).
 
 ## A revert is a ticket
 
@@ -119,6 +125,23 @@ file one with `rail add`.
   label counted as the approval of its contract, and a person still merges it.
 - **Its squash commit** carries `Reverts: <sha>`, which `rail stats` counts as a revert of NN.
 - **A brake doesn't stop it** (`rail docs cloud`): `rail:stop` can't block its own way out.
+
+## A ticket that goes first
+
+`rail next` takes new work in the order of the tickets' numbers. A ticket a person marked goes before the
+others. There is one level: first, then the rest; two marked tickets go in the order of their numbers. The
+mark is any of:
+
+- the line `priority = "first"` in the ticket. `rail amend NN "why" --file FILE` sets or removes it on a
+  filed ticket; no person approves that change.
+- the label `rail:first` on the ticket's pull request.
+- the label `rail:first` on the issue the ticket came from. `rail next` and `rail status` read the open
+  issues with the label in one call, and only while a ticket from an issue is unfinished.
+
+The mark orders new work. A session still goes on with the ticket it holds first, and a shipped ticket still
+moves before new work is claimed (`rail docs loop`). A marked ticket waits like any other for a ticket named
+in its `after` and for a ticket that is changing the same paths. `rail status` shows `goes first` on the
+ticket's row. On a person's own machine, `rail next --ticket NN` takes one ticket at once, with no mark.
 
 ## A ticket is its branch
 

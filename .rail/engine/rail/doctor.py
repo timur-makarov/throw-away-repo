@@ -11,10 +11,14 @@ from .util import cloud
 
 # The cloud environment's setup script: it runs as root before each new machine's first session, from the folder
 # that holds the repositories, and its result is kept as the environment's snapshot. `rail provision` links rail
-# onto PATH, writes the machine's hooks, and runs the project's own provision command.
-ENVIRONMENT_SCRIPT = """for d in */; do
-  [ -x "$d.rail/bin/rail" ] && (cd "$d" && RAIL_CLOUD=1 .rail/bin/rail provision) || true
-done"""
+# onto PATH, writes the machine's hooks, and runs the project's own provision command. The lines live in one file,
+# engine/environment-setup.sh, which a person can also paste whole; doctor prints them without its comments.
+ENVIRONMENT_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "environment-setup.sh")
+
+
+def environment_script():
+    with open(ENVIRONMENT_FILE) as f:
+        return "".join(line for line in f if not line.startswith("#")).strip()
 
 
 def _run(args, cwd):
@@ -121,11 +125,22 @@ def checks(project):
         found.append(("guides", not gone, f"the {len(guides)} pages [guides] names are there" if not gone else
                       f"[guides] names pages or sections that aren't there, so no brief carries them:"
                       f" {', '.join(gone)}"))
-    from . import init
-    bare = init.unprofiled(init.tracked_files(root), project.config)
-    if bare or project.config["profiles"]:
-        found.append(("languages", not bare, "every tracked manifest is covered by a [[profiles]] entry" if not bare
-                      else init.uncovered(bare)))
+    # The projects are not written anywhere, so they are printed: as the engine derives them from the files this
+    # checkout tracks, each with its paths, what it uses and its commands.
+    here = project.layout()
+    for p in here.projects:
+        found.append((f"project {p['name']}", True, project_line(p)))
+    if not here.projects:
+        found.append(("projects", True, "no tracked manifest marks a project and [[projects]] declares none: only"
+                                        " [commands] setup and verify run"))
+    loose = here.unanswered()
+    found.append(("coverage", True, "every tracked file is inside a project, or its folder has been answered about"
+                  if not loose else "inside no project, and not answered about yet: "
+                  + "; ".join(f"{folder}/ ({', '.join(types)})" for folder, types in loose.items())
+                  + ". No check reads these files. The next ship, or rail next, asks what each folder holds"))
+    # What the machine needs to start and drive the product with no person (rail docs product).
+    from . import product
+    found += product.bar(project, set(here.tree.names), lambda path: os.access(os.path.join(root, path), os.X_OK))
     from . import sources
     if sources.names(project):
         bad = sources.problems(project)
@@ -168,7 +183,7 @@ def cloud_checks(project):
     found.append(("environment", ready, "rail is on PATH and the machine's hooks are in place" if ready else
                   "add these lines to the cloud environment's setup script (your agent can propose them with its"
                   " environment tool; you approve once). They provision each new machine before its first session,"
-                  " so every session starts with rail, its hooks and the tools:\n" + ENVIRONMENT_SCRIPT))
+                  " so every session starts with rail, its hooks and the tools:\n" + environment_script()))
     session = os.environ.get("CLAUDE_CODE_SESSION_ID")
     if session:
         loaded = bool(project.cache_read("hooks", session))
@@ -183,11 +198,31 @@ def cloud_checks(project):
     return found
 
 
+def project_line(p):
+    """One project as doctor prints it: where it comes from, its paths, what it uses and its commands."""
+    source = ("declared in [[projects]]" if p["folder"] is None else
+              ", ".join(filter(None, [p["profile"], p["manager"],
+                                      f"a member of the workspace at {p['workspace'] or 'the root'}"
+                                      if p["workspace"] is not None else "",
+                                      "changed by its [[projects]] entry" if p["entry"] else ""])))
+    return (f"{source}; paths {', '.join(p['paths']) or '(none)'}"
+            + (f"; uses {', '.join(p['uses'])}" if p["uses"] else "")
+            + f"; setup: {p['setup'] or '(none)'}; verify: {p['verify'] or '(none)'}")
+
+
+def kind_of(line):
+    """Whose act a failed line is: `ticket` (the machine can build it), `grant` (a person's one-time act), or None
+    for a line that says neither, which a person fixes."""
+    return line[3] if len(line) > 3 and line[1] is False else None
+
+
 def as_steps(found):
     steps = []
-    for name, passed, detail in found:
+    for line in found:
+        name, passed, detail = line[:3]
         if passed is None:
             steps.append({"step": name, "status": "unavailable", "detail": detail})
         else:
-            steps.append({"step": name, "status": "ran", "result": "pass" if passed else "fail", "detail": detail})
+            steps.append({"step": name, "status": "ran", "result": "pass" if passed else "fail", "detail": detail,
+                          **({"kind": kind_of(line)} if kind_of(line) else {})})
     return steps

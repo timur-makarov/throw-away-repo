@@ -30,7 +30,9 @@ of the two it is on.
    - Settings > General > Pull Requests: turn on "Automatically delete head branches". A cloud session
      can't delete branches, so merged tickets would pile up.
 4. **Approve the environment's setup script.** `rail doctor` prints three lines; the agent proposes them for
-   the session's cloud environment and you approve once. They run `rail provision` when the environment's
+   the session's cloud environment and you approve once. The same lines are the file
+   `.rail/engine/environment-setup.sh`, which you can paste yourself; they are the same for every project,
+   because what a project needs is in its own `[commands] provision`. They run `rail provision` when the environment's
    machine is built: it links `rail` onto `PATH`, writes Rail's hooks into the machine's own Claude Code
    settings, and runs the project's `provision` command. The result is kept as a snapshot, so later sessions
    start with everything in place. Without the script, `rail next` asks the agent to run `rail provision` when
@@ -56,7 +58,7 @@ Each cloud session is a new session on a new clone, and `rail next` is all it ne
 - It resumes work an ended session left. A ticket another session is implementing or reviewing is left
   alone while it keeps moving; after `[claim] stale_minutes` (30) with no journal event, the next session
   resumes it from the pushed branch. `rail next --ticket NN` takes one over at once.
-- Then it takes new work, in ID order.
+- Then it takes new work, in ID order, with a ticket a person marked to go first before the others.
 
 Work that isn't pushed is lost when a machine goes away. So the work in flight is saved as it goes: hooks
 run `rail save` at the end of each turn and at most every ten minutes of work, and `rail advance` commits
@@ -146,6 +148,8 @@ The source only files tickets. The runner above picks them up on its own schedul
 - **Change a contract:** comment on its pull request. **Reject it:** close the pull request.
 - **Stop a ticket:** add the label `rail:hold` to its pull request. Nothing moves it until you add `rail:go`.
   `rail:needs-you` is the engine's own label: adding or removing it by hand changes nothing.
+- **Put a ticket first:** add the label `rail:first` to its pull request, or to the issue it came from. The
+  next run that takes new work takes it before the others (`rail docs tickets`).
 - **Revert a merged ticket:** add the label `rail:revert` to its merged pull request. The next run files a
   ticket that takes the change out again, comments with its number, and removes the label; the revert ships,
   is reviewed and merges like any ticket (`rail docs tickets`).
@@ -161,14 +165,22 @@ The source only files tickets. The runner above picks them up on its own schedul
   is no brake.
   The engine sets one brake itself: on the scope of a ticket whose deploy to dev failed, until its revert has
   merged (`rail docs environments`).
-- **Merge a PERSON ticket:** the merge button.
+- **Merge a PERSON ticket:** the merge button. It is the one act a PERSON ticket takes; closing the pull
+  request instead drops the ticket (`rail docs kinds`).
 - Each pull request ends with `Claude-Session:` and a link to the session that worked the ticket.
 
 ## Session shapes
 
 Claude Code loads a repository's hooks and permission rules only in a session that starts with that one
 repository. A session with several repositories, and a thread in a project, load neither. So
-`rail provision` also writes the hooks into the machine's own settings, which every session loads:
+`rail provision` also writes the hooks into the machine's own settings, which every session loads, and
+with them the Bash tool's two timeouts, `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS`. The values are
+those of the repository's `.claude/settings.json` (30 minutes and 2 hours as Rail installs it); a value the
+machine's settings already hold is left alone. Without them a session that loads no repository settings has
+the Bash tool's own ceiling of 10 minutes, and the Bash call that runs `rail work` would end before a long
+worker run does. That such a session reads the two variables from the machine's settings is assumed from how
+the hooks reach it, and was not checked in a cloud session.
+
 
 - the guard finds the project a command runs in (`cd repo && git push origin main` is still denied), also
   further down when the command names its folder; the saves and the session's snapshot cover every Rail

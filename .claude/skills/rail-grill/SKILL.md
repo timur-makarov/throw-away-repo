@@ -35,6 +35,11 @@ Read the request's small words before you draft. "Just", "only" and "quick" set 
 symptom. When the request names a mechanism ("add a retry"), work out the problem it is meant to solve and
 write the check for that problem; if the mechanism does not fit it, say so in your first question.
 
+<!-- Not tested with a model run: the paragraph below. -->
+When the project has a surface of kind `agent` (a `[[surfaces]]` entry in `.rail/config.toml`: what the
+product has that is built for agents) and the request adds behaviour users get, the draft says whether that
+behaviour is exposed there. If it is, a `Check:` line drives it there.
+
 ## 3. Ask only what changes the contract
 
 A question is worth asking when its answer changes a `Check:` line, `scope_paths`, the tier, or what is out
@@ -116,3 +121,8 @@ In this session, file the confirmed ticket with `rail add FILE`, from a file out
 When the request is about data, look at the real data too before you ask (the stored records, a sample of the
 input, the output the code makes today), so you don't ask the person what you can see there and your checks fit
 the data as it really is.
+
+<!-- Not tested with a model run: the next paragraph. -->
+When the request needs a service with a key, a CLI that signs in or an MCP server that `[tools]` in
+`.rail/config.toml` does not declare, the tool gets a ticket of its own, and the ticket for the request names
+it in `after`. Draft the tool's ticket with `rail-tool`.

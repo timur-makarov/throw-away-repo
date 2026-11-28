@@ -24,6 +24,10 @@ ci = true                          # a test or dev key: a pull request's run may
 `.rail/config.toml` is in `person_paths`, so a ticket that adds or changes a tool is a person's to approve.
 Giving a machine a key is a person's act too.
 
+The skill `rail-tool` walks an agent through adding one: the ticket, the declaration, a probe run both ways,
+the name in each file that reads it, the line in `rail.yml` for a `ci = true` key, and the list of what a
+person sets. `rail-grill` names it when a request needs a tool the project has not declared.
+
 ## What the engine does with a declaration
 
 **Briefs list the tools.** The implement brief lists every tool with its `use` line and the names it reads.
@@ -48,6 +52,14 @@ the probe of each tool whose names are set. A failing probe means the step may h
 sake: no attempt is counted, the brief says which tool and to run the ship once more, and a second such
 failure in a row waits for a person as `TOOL_DOWN` (`rail docs retries`). So a probe has to be fast and change
 nothing: it has 60 seconds.
+
+**A worker run records the tools it used.** The `worked` event of a `rail work` run has `tools`: the names of
+the declared tools the run reached. A tool counts as used when the run called the MCP server of that name
+(a tool call named `mcp__NAME__...`), ran a Bash command whose program is `NAME`, or ran one that names a
+variable the tool lists in `env`. Only the name is kept. A tool reached some other way, such as a library
+that reads the key by itself, is not seen, so read the count as a lower bound. `rail stats` has a `TOOLS`
+table: for each tool, the merged tickets and worker runs that used it, and how often its probe failed after
+a failed step. A session a person drives records no `worked` event, so its tools are not counted.
 
 **`rail doctor` shows each tool:** its names, set or not, where to set a missing one, and the result of its
 probe. A probe is not run while a name is missing.
