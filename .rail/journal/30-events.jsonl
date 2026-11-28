@@ -1,0 +1,23 @@
+{"v":1,"at":"2026-11-28T12:41:37Z","ticket":"30","event":"requested","via":"add","channel":"session","grilled":false,"assumed":0}
+{"v":1,"at":"2026-11-28T12:41:42Z","ticket":"30","event":"accepted","by":"engine","via":"lint","tier":"PERSON","contract":"63ab2d13ac08","done":"a892456a8ad0","scope_paths":[".github/workflows/**"],"kinds":["runs-with-secrets"],"gh_calls":39}
+{"v":1,"at":"2026-11-28T12:41:44Z","ticket":"30","event":"claimed","session":"session-a","takeover":false,"gh_calls":1}
+{"v":1,"at":"2026-11-28T12:41:46Z","ticket":"30","event":"step","step":"setup:root","status":"ran","result":"pass","detail":"exit 0","duration_ms":677}
+{"v":1,"at":"2026-11-28T12:41:47Z","ticket":"30","event":"step","step":"setup:tools/report","status":"ran","result":"pass","detail":"exit 0","duration_ms":62}
+{"v":1,"at":"2026-11-28T12:41:48Z","ticket":"30","event":"base_checks","base":"b2c5fc1b3116","checks":[{"command":"test -f .github/workflows/push.yml","result":"red"}]}
+{"v":1,"at":"2026-11-28T12:41:53Z","ticket":"30","event":"guided","situation":"start","path":".rail/engine/guides/build.md","gh_calls":3}
+{"v":1,"at":"2026-11-28T12:41:56Z","ticket":"30","event":"step","step":"ticket-lint","status":"ran","result":"pass","patch_id":"564dffe110e9554d6634fd667c3f6ac1bbb26521"}
+{"v":1,"at":"2026-11-28T12:41:56Z","ticket":"30","event":"step","step":"assumptions","status":"ran","result":"pass","patch_id":"564dffe110e9554d6634fd667c3f6ac1bbb26521"}
+{"v":1,"at":"2026-11-28T12:41:56Z","ticket":"30","event":"step","step":"scope","status":"ran","result":"pass","patch_id":"564dffe110e9554d6634fd667c3f6ac1bbb26521"}
+{"v":1,"at":"2026-11-28T12:41:56Z","ticket":"30","event":"step","step":"rules","status":"ran","result":"pass","patch_id":"564dffe110e9554d6634fd667c3f6ac1bbb26521"}
+{"v":1,"at":"2026-11-28T12:41:56Z","ticket":"30","event":"step","step":"size","status":"ran","result":"pass","patch_id":"564dffe110e9554d6634fd667c3f6ac1bbb26521","detail":"size 11"}
+{"v":1,"at":"2026-11-28T12:41:56Z","ticket":"30","event":"step","step":"doc-lint","status":"ran","result":"pass","patch_id":"564dffe110e9554d6634fd667c3f6ac1bbb26521"}
+{"v":1,"at":"2026-11-28T12:41:59Z","ticket":"30","event":"step","step":"verify:root","status":"ran","result":"pass","patch_id":"564dffe110e9554d6634fd667c3f6ac1bbb26521","detail":"exit 0","duration_ms":2810}
+{"v":1,"at":"2026-11-28T12:41:59Z","ticket":"30","event":"step","step":"verify:tools/report","status":"ran","result":"pass","patch_id":"564dffe110e9554d6634fd667c3f6ac1bbb26521","detail":"exit 0","duration_ms":653}
+{"v":1,"at":"2026-11-28T12:42:00Z","ticket":"30","event":"step","step":"verify","status":"ran","result":"pass","patch_id":"564dffe110e9554d6634fd667c3f6ac1bbb26521","detail":"exit 0","duration_ms":377}
+{"v":1,"at":"2026-11-28T12:42:00Z","ticket":"30","event":"step","step":"checks","status":"ran","result":"pass","patch_id":"564dffe110e9554d6634fd667c3f6ac1bbb26521","detail":"test -f .github/workflows/push.yml","duration_ms":2}
+{"v":1,"at":"2026-11-28T12:42:00Z","ticket":"30","event":"step","step":"product","status":"ran","result":"pass","patch_id":"564dffe110e9554d6634fd667c3f6ac1bbb26521","duration_ms":234}
+{"v":1,"at":"2026-11-28T12:42:00Z","ticket":"30","event":"step","step":"product:api","status":"ran","result":"pass","patch_id":"564dffe110e9554d6634fd667c3f6ac1bbb26521","detail":"1 evidence file","duration_ms":57}
+{"v":1,"at":"2026-11-28T12:42:01Z","ticket":"30","event":"shipped","patch_id":"564dffe110e9554d6634fd667c3f6ac1bbb26521","head":"e305b0a4434f","tier":"PERSON","size":11,"gh_calls":2}
+{"v":1,"at":"2026-11-28T12:42:03Z","ticket":"30","event":"step","step":"review","status":"ran","result":"pass","patch_id":"564dffe110e9554d6634fd667c3f6ac1bbb26521","detail":"run 1: 0 blocking, 0 findings","duration_ms":23,"cost_usd":0.01,"gh_calls":2}
+{"v":1,"at":"2026-11-28T12:42:06Z","ticket":"30","event":"step","step":"security","status":"ran","result":"pass","patch_id":"564dffe110e9554d6634fd667c3f6ac1bbb26521","detail":"run 2: 0 blocking, 0 findings","duration_ms":21,"cost_usd":0.01,"gh_calls":2}
+{"v":1,"at":"2026-11-28T12:43:02Z","ticket":"30","event":"continued","via":"label","wait":"MERGE_BY_PERSON","gh_calls":32}
