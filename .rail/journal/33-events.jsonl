@@ -2,3 +2,4 @@
 {"v":1,"at":"2026-11-28T12:48:08Z","ticket":"33","event":"accepted","by":"engine","via":"lint","tier":"AUTO","contract":"9089748c4318","done":"0a5395348168","scope_paths":["LISTING.md"],"kinds":[]}
 {"v":1,"at":"2026-11-28T12:48:14Z","ticket":"33","event":"claimed","session":"session-a","takeover":false,"gh_calls":54}
 {"v":1,"at":"2026-11-28T12:48:16Z","ticket":"33","event":"base_checks","base":"e7003f5b93b0","checks":[{"command":"test -f LISTING.md","result":"red"}]}
+{"v":1,"at":"2026-11-28T12:48:21Z","ticket":"33","event":"guided","situation":"start","path":".rail/engine/guides/build.md","gh_calls":3}
