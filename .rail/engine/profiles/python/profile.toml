@@ -19,7 +19,9 @@ tests = ["**/tests/**", "**/test_*.py", "**/*_test.py", "**/conftest.py", "**/py
 # the types part asks for errors only. On a GitHub runner basedpyright writes annotations and then counts its
 # warnings whatever level is asked for, so the part takes GITHUB_ACTIONS out of its environment. The audit reads an export of the lockfile, which is resolved already, so pip-audit
 # is told not to resolve it (--no-deps): without that it refuses a list with no hashes, which is what a project with
-# no dependency exports. ruff leaves out .rail and .claude: Rail's engine and the agent's files are
+# no dependency exports. The export leaves out every member of the workspace (--no-emit-workspace): with only the
+# project itself left out, a member that uses another exports it as `-e .`, a line with no hash, and pip-audit
+# then refuses the list. ruff leaves out .rail and .claude: Rail's engine and the agent's files are
 # tracked in the project and are not its code (rail docs languages).
 [[managers]]
 name = "uv"
@@ -31,7 +33,7 @@ verify = [
   { part = "lint", tool = "ruff", run = "uv run ruff check --extend-exclude .rail --extend-exclude .claude ." },
   { part = "types", tool = "basedpyright", run = "env -u GITHUB_ACTIONS uv run basedpyright --level error" },
   { part = "tests", tool = "pytest", run = "uv run pytest -q" },
-  { part = "audit", tool = "pip-audit", run = "uv export --locked --no-emit-project --format requirements-txt | pip-audit --disable-pip --no-deps -r /dev/stdin" },
+  { part = "audit", tool = "pip-audit", run = "uv export --locked --no-emit-workspace --format requirements-txt | pip-audit --disable-pip --no-deps -r /dev/stdin" },
 ]
 
 [[managers]]
