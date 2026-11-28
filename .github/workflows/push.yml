@@ -1,0 +1,11 @@
+name: push
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  say:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo pushed
