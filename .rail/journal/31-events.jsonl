@@ -1,0 +1,2 @@
+{"v":1,"at":"2026-11-28T12:44:24Z","ticket":"31","event":"requested","via":"add","channel":"session","grilled":false,"assumed":0}
+{"v":1,"at":"2026-11-28T12:44:24Z","ticket":"31","event":"accepted","by":"engine","via":"lint","tier":"AUTO","contract":"b680e4e59646","done":"86abc85b9ec9","scope_paths":["FINISHED.md","FINISHING.md"],"kinds":[]}
