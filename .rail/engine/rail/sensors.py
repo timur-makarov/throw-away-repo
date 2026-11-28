@@ -2,7 +2,9 @@
 
 A sensor is a command and the exit codes that mean clean and violations. A violation is one line of its output,
 `path:line: message`. Only a violation on a line the change adds fails the step, so old code never fails, and a
-line git shows as moved is not new. Rail brings sensors of its own, on in every project: those of
+line git shows as moved is not new. A sensor with `compare` reports what a change causes on lines it does not add,
+such as code the change leaves with no caller: with "base" its command also runs on the base of the change and only
+what the base lacks counts, and with "tool" the tool made that comparison itself. Rail brings sensors of its own, on in every project: those of
 engine/sensors/sensors.toml, and those of the language profile of each project. A `[[sensors]]` entry of the
 config is the project's own. A project's sensor reads its config from the base branch's copy of .rail/sensors/, so
 a ticket can't loosen the sensor of its own ship.
@@ -10,6 +12,8 @@ a ticket can't loosen the sensor of its own ship.
 
 import fnmatch
 import functools
+import hashlib
+import json
 import os
 import re
 import tempfile
@@ -34,6 +38,13 @@ HELP = ("Nothing was checked: the sensor's command ended with an exit code it de
         " nor as violations (violations_exit), so the tool crashed, or its command or config is wrong. If your change"
         " broke what the tool reads, fix that. Otherwise the sensor is the project's to repair: [[sensors]] in"
         " .rail/config.toml and the files under .rail/sensors/ are a person's to change, so open a ticket for it.")
+# Not tested with a model run.
+UNREAD = ("Nothing was checked: the sensor's command ended with the exit code it declares for violations and printed"
+          " no line of the form path:line: message, so the tool failed in a way it reports with that same code (a"
+          " setting it does not know, a file it could not read), or it prints its findings in another form. If your"
+          " change broke what the tool reads, fix that. Otherwise the sensor is the project's to repair: [[sensors]]"
+          " in .rail/config.toml and the files under .rail/sensors/ are a person's to change, so open a ticket for"
+          " it.")
 
 
 def added_lines(project, ref, cwd):
@@ -88,11 +99,11 @@ def new(project, found, added, cwd, excused=None, tests=True):
     """The violations that fail the step: on a line the change adds that git doesn't show as moved, in a file the
     size count would count, with no SENSOR(NN) marker. Those a marker answers go into `excused`, each as (path,
     start, end, message, the marker's line number, the marker's line). Without `tests`, one in a test file fails
-    nothing."""
+    nothing. With `added` None every line counts: the sensor compares (see `beyond`)."""
     kept, cache = [], {}
     for path, start, end, message in found:
-        lines = added.get(path) or {}
-        if not any(n in lines and not lines[n] for n in range(start, end + 1)):
+        lines = {} if added is None else added.get(path) or {}
+        if added is not None and not any(n in lines and not lines[n] for n in range(start, end + 1)):
             continue
         if os.path.basename(path) in rules.LOCKFILES or match_any(project.config["size"]["exclude"], path):
             continue
@@ -105,6 +116,57 @@ def new(project, found, added, cwd, excused=None, tests=True):
             continue
         kept.append((path, start, end, message))
     return kept
+
+
+def _located(sensor, output, cwd):
+    """A sensor's violations, each path from the repository's root."""
+    named = sensor.get("named_from", sensor.get("folder") or "") or ""
+    return [(os.path.normpath(os.path.join(named, path)).replace(os.sep, "/"), start, end, message)
+            for path, start, end, message in violations(output, os.path.join(cwd, named) if named else cwd)]
+
+
+def at_base(project, sensor, ref, cwd, env):
+    """What a comparing sensor finds on the base of the change: its command run in a scratch checkout of the merge
+    base, where no setup ran. Returns ([(path, message)], ms), or (None, ms) when the command did not end with an
+    exit code the sensor declares. Kept in the local cache for the base commit, so the checks of `rail work` and
+    the ship that follows run it once."""
+    from . import steps
+    base = gitx.out(["merge-base", project.base_ref, ref or "HEAD"], cwd)
+    key = hashlib.sha256("\0".join([sensor["id"], sensor["command"], sensor.get("folder") or "", base]).encode())
+    cached = project.cache_read("sensor-base", key.hexdigest()[:32])
+    if cached:
+        return [tuple(pair) for pair in json.loads(cached)], 0
+    folder = sensor.get("folder") or ""
+    with steps.scratch(project, base) as path:
+        there = os.path.join(path, folder) if folder else path
+        if not os.path.isdir(there):
+            return [], 0  # the change adds the project
+        code, output, ms = run_shell(sensor["command"], there, env, configmod.timeout(project.config, "sensors"))
+        if code in (sensor.get("ok_exit") or [0]):
+            found = []
+        elif code in (sensor.get("violations_exit") or [1]):
+            found = [(p, message) for p, _, _, message in _located(sensor, output, path)]
+            if not found:
+                return None, ms  # as in check: the exit code of violations with nothing readable is a tool that failed
+        else:
+            return None, ms
+    project.cache_write("sensor-base", key.hexdigest()[:32], json.dumps(found))
+    return found, ms
+
+
+def beyond(found, base):
+    """The violations the base lacks. A violation is the same one when its file and its message are, wherever its
+    line is; of several that are the same, as many as the base has are old, counted from the top of the file."""
+    left = {}
+    for pair in base:
+        left[pair] = left.get(pair, 0) + 1
+    fresh = []
+    for path, start, end, message in sorted(found, key=lambda v: (v[0], v[1])):
+        if left.get((path, message)):
+            left[(path, message)] -= 1
+        else:
+            fresh.append((path, start, end, message))
+    return fresh
 
 
 @contextmanager
@@ -185,9 +247,8 @@ def check(project, nn, ref, cwd, changed, loose=False):
             there = os.path.join(cwd, folder) if folder else cwd
             if not os.path.isdir(there):
                 continue  # the change removes the project
-            code, output, ms = run_shell(sensor["command"], there,
-                                         dict(env, RAIL_TICKET=nn, RAIL_BASE=project.base_ref, RAIL_ENGINE=ENGINE),
-                                         configmod.timeout(project.config, "sensors"))
+            env_all = dict(env, RAIL_TICKET=nn, RAIL_BASE=project.base_ref, RAIL_ENGINE=ENGINE)
+            code, output, ms = run_shell(sensor["command"], there, env_all, configmod.timeout(project.config, "sensors"))
             ms_all += ms
             if code in (sensor.get("ok_exit") or [0]):
                 continue
@@ -204,11 +265,22 @@ def check(project, nn, ref, cwd, changed, loose=False):
                 if loose:
                     added.update(untracked(project, cwd))
             held = []
-            named = sensor.get("named_from", folder) or ""
-            found = [(os.path.normpath(os.path.join(named, path)).replace(os.sep, "/"), start, end, message)
-                     for path, start, end, message in violations(output, os.path.join(cwd, named) if named else cwd)]
+            found = _located(sensor, output, cwd)
+            if not found:
+                # The exit code of violations and not one line that names a file: many tools exit 1 for a bad
+                # setting or a crash too, and that must not read as clean.
+                return {"passed": False, "detail": f"{sensor['id']}: exit {code} and no line of the form path:line: message",
+                        "ms": ms_all, "status": "could_not_run", "output": f"{shown}\n\n{UNREAD}"}
+            if sensor.get("compare") == "base":
+                base, ms = at_base(project, sensor, ref, cwd, env_all)
+                ms_all += ms
+                if base is None:
+                    return {"passed": False, "detail": f"{sensor['id']}: its command failed on the base branch",
+                            "ms": ms_all, "status": "could_not_run", "output": f"{shown}\n\n{HELP}"}
+                found = beyond(found, base)
             # A workspace's root and its member may both report a line: once is enough.
-            kept += [(sensor, v) for v in new(project, found, added, cwd, held, sensor.get("tests", True))
+            kept += [(sensor, v) for v in new(project, found, None if sensor.get("compare") else added, cwd, held,
+                                              sensor.get("tests", True))
                      if (sensor["id"], v) not in [(s["id"], seen) for s, seen in kept]]
             excused += [{"sensor": sensor["id"], "path": path, "line": start, "message": message, "marker_line": at,
                          "marker": text} for path, start, end, message, at, text in held]
@@ -217,7 +289,12 @@ def check(project, nn, ref, cwd, changed, loose=False):
     ids = list(dict.fromkeys(sensor["id"] for sensor, _ in kept))
     lines = [f"{path}:{start}{'' if end == start else f'-{end}'}: {message}. Sensor {sensor['id']}"
              + (f": {sensor['fix']}" if sensor.get("fix") else "") for sensor, (path, start, end, message) in kept]
-    lines.append(f"Each is on a line this change adds. Where a sensor is wrong about a line, say why in a comment on"
+    # Not tested with a model run: the sentence about a sensor that compares.
+    compared = list(dict.fromkeys(sensor["id"] for sensor, _ in kept if sensor.get("compare")))
+    where = "Each is on a line this change adds" if not compared else \
+        (f"Each is on a line this change adds, or, for {', '.join(compared)}, is something this change causes on a"
+         f" line it may not touch: the base branch does not have it")
+    lines.append(f"{where}. Where a sensor is wrong about a line, say why in a comment on"
                  f" that line or the one above it: SENSOR({nn}): the reason. A run that did not write the change judges the reason"
                  f" before the review, and a reason that does not hold comes back to you.")
     return {"passed": False, "detail": f"{len(kept)} violations: {', '.join(ids)}", "output": "\n".join(lines),

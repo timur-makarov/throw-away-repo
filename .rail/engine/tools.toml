@@ -11,6 +11,9 @@
 #   file = "URL"         a release archive, checked against the sha256 its publisher gives. {version} and {asset} are
 #                        filled in; `assets` names the archive and its sha256 for each kind of machine, and `member`
 #                        is the program's path inside the archive.
+#   git = "URL"         a repository fetched at `commit`, with no history, into share/rail/NAME/COMMIT under the
+#                        tools folder: files a tool reads, which Rail's own repository must not hold. `env` names a
+#                        variable that, when set, names a folder to use in its place.
 # `probe` is a command that exits 0 when the tool is there, for a tool that is no program of its own name on PATH.
 # The language's own toolchain (Python, Node, Rust, Go) is not here: Rail installs none, and `rail doctor` says
 # which one a project needs. Nor is a tool a project runs from its own dependencies: pytest, oxlint, tsc.
@@ -26,17 +29,17 @@ darwin-arm64 = ["aarch64-apple-darwin", "ed336d0ba49db8ef89b2b41fffa372ce63bd032
 darwin-x86_64 = ["x86_64-apple-darwin", "77f5ca26c0de20e992a3677a174fe1121ee25c36f9b1434a863f75bf077a05eb"]
 
 [gitleaks]
-version = "8.24.2"
+version = "8.30.1"
 file = "https://github.com/gitleaks/gitleaks/releases/download/v{version}/gitleaks_{version}_{asset}.tar.gz"
 member = "gitleaks"
 [gitleaks.assets]
-linux-x86_64 = ["linux_x64", "fa0500f6b7e41d28791ebc680f5dd9899cd42b58629218a5f041efa899151a8e"]
-linux-aarch64 = ["linux_arm64", "574a6d52573c61173add7ddb5e3cc68c0e82cb0735818a1eeb9a0a2de1643fbc"]
-darwin-arm64 = ["darwin_arm64", "90d13686937ac7429b97a3acbf1e1d0ce90d92ae2d0cf46a690bd8ae5230bea0"]
-darwin-x86_64 = ["darwin_x64", "bc3c46f8039ba716ba8461fa6745c9d1cfb90ca2f5f881d8d0cf66b7ba7b742c"]
+linux-x86_64 = ["linux_x64", "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"]
+linux-aarch64 = ["linux_arm64", "e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080"]
+darwin-arm64 = ["darwin_arm64", "b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5"]
+darwin-x86_64 = ["darwin_x64", "dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709"]
 
 [ruff]
-version = "0.16.9"
+version = "0.17.6"
 uv = "ruff"
 
 [basedpyright]
@@ -56,6 +59,20 @@ npm = "pnpm"
 version = "1.95.0"
 npm = "oxlint"
 
+# The TypeScript formatter: the profile's `format` part and its fix.
+[oxfmt]
+version = "0.80.0"
+npm = "oxfmt"
+# What runs oxlint's rules that need types. oxlint starts the `tsgolint` it finds on PATH.
+[oxlint-tsgolint]
+version = "7.0.2009"
+npm = "oxlint-tsgolint"
+probe = "command -v tsgolint"
+# The TypeScript sensor for dead exports, unused dependencies and import cycles.
+[fallow]
+version = "3.50.0"
+npm = "fallow"
+
 [rustfmt]
 rustup = "rustfmt"
 probe = "cargo fmt --version"
@@ -74,19 +91,37 @@ linux-aarch64 = ["aarch64-unknown-linux-musl", "0bac0838a1653ce693e4602b8634d15c
 darwin-arm64 = ["aarch64-apple-darwin", "2afa2d672d2b2ee012835528d0c2acb73693ee973a8dc377db0e09d7d8dee9a2"]
 
 [golangci-lint]
-version = "2.5.0"
+version = "2.15.0"
 file = "https://github.com/golangci/golangci-lint/releases/download/v{version}/golangci-lint-{version}-{asset}.tar.gz"
 member = "golangci-lint-{version}-{asset}/golangci-lint"
 [golangci-lint.assets]
-linux-x86_64 = ["linux-amd64", "c77313a77e19b06123962c411d9943cc0d092bbec76b956104d18964e274902e"]
-linux-aarch64 = ["linux-arm64", "48693a98a7f4556d1117300aae240d0fe483df8d6f36dfaba56504626101a66e"]
-darwin-arm64 = ["darwin-arm64", "0b3cbdc2a2472f60b538ebccb1b2e1ae5d938a051c010591aa68c6efd3706672"]
-darwin-x86_64 = ["darwin-amd64", "a7e684872b00637d642d088dde783c1b871161a92678fcf13d07abe6b5c32e36"]
+linux-x86_64 = ["linux-amd64", "9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea"]
+linux-aarch64 = ["linux-arm64", "b4d8f17068b35ee6060cc2f69a16fb48740d706fbba81661c318649c114a6998"]
+darwin-arm64 = ["darwin-arm64", "d1e409481a8ca846c4bc97e781eb5cb1bd5c23353a0b3977a1cbda1b1b6447d5"]
+darwin-x86_64 = ["darwin-amd64", "767b899a28285e88ded2823d5dcc4bc5ef681173eb2d80f029a7b17ee4ece3b8"]
 
 [govulncheck]
 version = "1.10.0"
 go = "golang.org/x/vuln/cmd/govulncheck"
 
+# Dead code: vulture for Python, deadcode for Go (rail docs sensors).
+[vulture]
+version = "2.16"
+uv = "vulture"
+[deadcode]
+version = "0.53.0"
+go = "golang.org/x/tools/cmd/deadcode"
+# Security patterns in every language, with Semgrep's rules, which Rail fetches and never holds (rail docs sensors).
+[semgrep]
+version = "1.187.0"
+uv = "semgrep"
+# Semgrep's rules are under the Semgrep Rules License v1.0, which allows a project to use them on its own code and
+# forbids passing them on. So they are fetched from their owner onto each machine and are in no repository: not in
+# Rail's, and not in a project's. A new commit here is a new set of rules, and a ticket's to try first.
+[semgrep-rules]
+commit = "a5ad1714f00c9f7fde980cab0ea1d6dc6d414fd2"
+git = "https://github.com/semgrep/semgrep-rules"
+env = "RAIL_SEMGREP_RULES"
 [lizard]
 version = "1.26.1"
 uv = "lizard"

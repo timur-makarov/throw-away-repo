@@ -20,7 +20,13 @@ tests = ["**/*.test.*", "**/*.spec.*", "**/__tests__/**", "**/e2e/**", "**/vites
 # checked on a machine with pnpm. The package at a workspace's root, where it is a project, runs the lines with
 # no filter in the root (`root_plain`): a filter that names it matches nothing, and pnpm then exits 0. A
 # [[projects]] entry of the config puts the repository's own formatter check and scripts in their place (rail
-# docs languages).
+# docs languages). The `format` part is oxfmt, from Rail's list and not from the project's dependencies, on the
+# code files only: with no file named it formats Markdown, JSON and YAML too. It reads the project's .oxfmtrc.json
+# where there is one. `fix` is what Rail runs on the files a change touches before the checks, and commits (rail
+# docs languages): oxlint's safe fixes with the lint sensor's rules that need no types (oxlint --fix, never
+# --fix-suggestions or --fix-dangerously), from Rail's list like the sensor, so the fix mends what the sensor
+# reports whatever oxlint the project holds; then the same formatter, on the touched files that match `files`, by
+# name.
 [[managers]]
 name = "pnpm"
 lockfile = "pnpm-lock.yaml"
@@ -28,10 +34,15 @@ setup = "pnpm install --frozen-lockfile --ignore-scripts"
 member_setup = "pnpm install --frozen-lockfile --ignore-scripts --filter {name}..."
 root_plain = true                                          # --filter matches no package at a workspace's root and exits 0
 verify = [
+  { part = "format", tool = "oxfmt", run = "oxfmt --check --no-error-on-unmatched-pattern '**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}' '!.rail/**' '!.claude/**'" },
   { part = "lint", tool = "oxlint", run = "pnpm exec oxlint --deny-warnings", member = "pnpm --filter {name} exec oxlint --deny-warnings" },
   { part = "types", tool = "tsc", run = "pnpm exec tsc --noEmit", member = "pnpm --filter {name} exec tsc --noEmit" },
   { part = "tests", tool = "pnpm", run = "pnpm test", member = "pnpm --filter {name} test" },
   { part = "audit", tool = "pnpm", run = "pnpm audit" },
+]
+fix = [
+  { tool = "oxlint", files = ["*.ts", "*.tsx", "*.mts", "*.cts", "*.js", "*.jsx", "*.mjs", "*.cjs"], run = 'python3 "$RAIL_ENGINE/sensors/oxlint.py" --fix {files}' },
+  { tool = "oxfmt", files = ["*.ts", "*.tsx", "*.mts", "*.cts", "*.js", "*.jsx", "*.mjs", "*.cjs"], run = "oxfmt --no-error-on-unmatched-pattern {files}" },
 ]
 
 [[managers]]
@@ -39,10 +50,15 @@ name = "npm"
 lockfile = "package-lock.json"
 setup = "npm ci --ignore-scripts"
 verify = [
+  { part = "format", tool = "oxfmt", run = "oxfmt --check --no-error-on-unmatched-pattern '**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}' '!.rail/**' '!.claude/**'" },
   { part = "lint", tool = "oxlint", run = "npx --no-install oxlint --deny-warnings" },
   { part = "types", tool = "tsc", run = "npx --no-install tsc --noEmit" },
   { part = "tests", tool = "npm", run = "npm test" },
   { part = "audit", tool = "npm", run = "npm audit" },
+]
+fix = [
+  { tool = "oxlint", files = ["*.ts", "*.tsx", "*.mts", "*.cts", "*.js", "*.jsx", "*.mjs", "*.cjs"], run = 'python3 "$RAIL_ENGINE/sensors/oxlint.py" --fix {files}' },
+  { tool = "oxfmt", files = ["*.ts", "*.tsx", "*.mts", "*.cts", "*.js", "*.jsx", "*.mjs", "*.cjs"], run = "oxfmt --no-error-on-unmatched-pattern {files}" },
 ]
 
 [[managers]]
@@ -50,10 +66,15 @@ name = "yarn"
 lockfile = "yarn.lock"
 setup = "yarn install --immutable"
 verify = [
+  { part = "format", tool = "oxfmt", run = "oxfmt --check --no-error-on-unmatched-pattern '**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}' '!.rail/**' '!.claude/**'" },
   { part = "lint", tool = "oxlint", run = "yarn oxlint --deny-warnings" },
   { part = "types", tool = "tsc", run = "yarn tsc --noEmit" },
   { part = "tests", tool = "yarn", run = "yarn test" },
   { part = "audit", tool = "yarn", run = "yarn npm audit" },
+]
+fix = [
+  { tool = "oxlint", files = ["*.ts", "*.tsx", "*.mts", "*.cts", "*.js", "*.jsx", "*.mjs", "*.cjs"], run = 'python3 "$RAIL_ENGINE/sensors/oxlint.py" --fix {files}' },
+  { tool = "oxfmt", files = ["*.ts", "*.tsx", "*.mts", "*.cts", "*.js", "*.jsx", "*.mjs", "*.cjs"], run = "oxfmt --no-error-on-unmatched-pattern {files}" },
 ]
 
 [[managers]]
@@ -61,27 +82,65 @@ name = "bun"
 lockfile = "bun.lock"
 setup = "bun install --frozen-lockfile --ignore-scripts"
 verify = [
+  { part = "format", tool = "oxfmt", run = "oxfmt --check --no-error-on-unmatched-pattern '**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}' '!.rail/**' '!.claude/**'" },
   { part = "lint", tool = "oxlint", run = "bunx oxlint --deny-warnings" },
   { part = "types", tool = "tsc", run = "bunx tsc --noEmit" },
   { part = "tests", tool = "bun", run = "bun run test" },
+]
+fix = [
+  { tool = "oxlint", files = ["*.ts", "*.tsx", "*.mts", "*.cts", "*.js", "*.jsx", "*.mjs", "*.cjs"], run = 'python3 "$RAIL_ENGINE/sensors/oxlint.py" --fix {files}' },
+  { tool = "oxfmt", files = ["*.ts", "*.tsx", "*.mts", "*.cts", "*.js", "*.jsx", "*.mjs", "*.cjs"], run = "oxfmt --no-error-on-unmatched-pattern {files}" },
 ]
 
 [[rules]]
 id = "no-new-typescript-suppressions"
 files = "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
-forbid = ["@ts-expect-error", "@ts-nocheck", "oxlint-disable", "biome-ignore", ".only("]
+forbid = ["@ts-expect-error", "@ts-nocheck", "oxlint-disable", "biome-ignore", "fallow-ignore", "@expected-unused", ".only("]
 fix = "Fix the cause instead of silencing the check."
-why = "the TypeScript profile: a type error or lint silenced, or a focused test (.only) that skips the rest"
+why = "the TypeScript profile: a type error, a lint or a dead export silenced, or a focused test (.only) that skips the rest"
 
-# The profile's sensor (rail docs sensors): what `verify` does not ask of old code and a change should not add. It
-# runs in each project's folder with the oxlint of Rail's list and Rail's own settings, never the project's: an
-# unused variable or import, an empty block, a `@ts-ignore`. Left out after the run on past commits
-# (tests/past_commits.py): `any` and the non-null assertion, which one project's merged commits added in every
-# fifth and every seventh change.
+# The profile's sensors (rail docs sensors): what `verify` does not ask of old code and a change should not add. Each
+# runs in each project's folder with Rail's settings in $RAIL_ENGINE/sensors/, never the project's.
+#
+# typescript-lint: oxlint of Rail's list, with tsgolint for the rules that need types (oxlint.json): those run on
+# the files the project's tsconfig.json takes in, and the rest of the rules on every other file, so a file outside
+# it is not given types it does not have. An eslint-disable comment hides nothing.
 [[sensors]]
 id = "typescript-lint"
-command = 'oxlint -c "$RAIL_ENGINE/sensors/oxlint.json" --disable-nested-config --format unix .'
-tools = ["oxlint"]
+command = 'python3 "$RAIL_ENGINE/sensors/oxlint.py"'
+tools = ["oxlint", "oxlint-tsgolint"]
 tests = false
-# Not tested with a model run: the `fix` line, which the worker reads when the sensor fails its ship.
-fix = "Remove what is unused, and handle the case the empty block or the comment hides."
+# Not tested with a model run: the fix line.
+fix = "Fix what the rule names: give the value a real type instead of any, await or return the promise, handle the case the empty block hides."
+
+# typescript-types: the project's own tsc, with `strict` and sixteen options more given on the command line, which
+# wins over the project's tsconfig.json. Off where no tsconfig.json is tracked, as the profile's `types` part is.
+[[sensors]]
+id = "typescript-types"
+command = 'python3 "$RAIL_ENGINE/sensors/tsc.py"'
+tests = false
+# Not tested with a model run: the fix line.
+fix = "Make the code type-check under the stricter options: check for undefined where an index or an optional value may be missing, and remove what is unused."
+
+# typescript-deps: fallow of Rail's list. An export, a type or a file the change leaves with no importer, a
+# dependency it adds and never imports, an import cycle it closes. fallow compares with the base itself, so a
+# finding counts on a line the change did not touch: an export whose last import the change removed. A member of a
+# workspace is read with the whole workspace, and each project keeps the findings in its own files.
+[[sensors]]
+id = "typescript-deps"
+command = 'python3 "$RAIL_ENGINE/sensors/fallow.py"'
+tools = ["fallow"]
+compare = "tool"
+relative_to = "workspace"                                  # a member is read with its whole workspace
+# Not tested with a model run: the fix line.
+fix = "Remove the export, the file or the dependency nobody uses, or the export keyword the module alone needs; break a cycle by moving what both modules share into a third."
+
+# Semgrep, with Semgrep's own rules for TypeScript and JavaScript, on the files a change touches (rail docs
+# sensors). The rules are fetched at the commit Rail's list names and are in no repository;
+# `sensors_off = ["*-semgrep"]` switches the sensor off in every language.
+# Not tested with a model run: the fix line.
+[[sensors]]
+id = "typescript-semgrep"
+command = 'python3 "$RAIL_ENGINE/sensors/semgrep_scan.py" typescript javascript'
+tools = ["semgrep", "semgrep-rules"]
+fix = "Do what the rule's message asks."

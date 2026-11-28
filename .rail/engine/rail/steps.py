@@ -49,6 +49,7 @@ class Run:
         self.failure = None  # (step, output)
         self.rebased = False
         self.size = None
+        self.fixed = []      # the files the fix step changed and committed
 
     def record(self, step, passed, patch_id=None, detail=None, duration_ms=None, output="", status="ran",
                counted=True, cost_usd=None, signed=None, **more):
@@ -215,6 +216,76 @@ def install_tools(project, ref, run):
     return not failed
 
 
+FIX_FILES = 200  # the files one run of a fix command is given: a command line has a longest length
+
+
+def fixed_said(files):
+    """What a brief says of the files the fix step changed."""
+    # Not tested with a model run: whether a worker that goes on in the same session reads the files again.
+    return (f"Rail's fix step ran the formatter and the safe fixes on the files you changed, and committed what they"
+            f" changed: {', '.join(files)}. Read a file again before you edit it.")
+
+
+def fix(project, t, run, message):
+    """Before the checks: each fix step of the projects that own the files a change touches (rail docs languages),
+    in the project's folder, on those of the files that still exist and match the step's `files`. A step with no
+    {files} in it runs as it is. What the steps changed in a file of the change is committed as a commit of its own;
+    what they changed anywhere else is put back, so a fix never widens a change. A step that fails changes nothing
+    here: the checks that follow say what is wrong. Returns the files committed. A project this checkout has not set
+    up is set up first, and a setup that fails is the run's failure."""
+    import fnmatch
+    import posixpath
+    import shlex
+    from . import sensors
+    ref, wt = t.ref, t.worktree
+    changed = [path for path in project.changed_files(ref) if os.path.isfile(os.path.join(wt, path))]
+    tree = project.layout(ref)
+    todo = []
+    for p in tree.projects:
+        mine = [path for path in changed if p["fix"] and p in tree.owners(path)]
+        steps_ = [(step, [path for path in mine
+                          if any(fnmatch.fnmatchcase(posixpath.basename(path), glob) for glob in step["files"])])
+                  for step in p["fix"]]
+        if any(files for _, files in steps_):
+            todo.append((p, [(step, files) for step, files in steps_ if files]))
+    if not todo:
+        return []
+    before = set(gitx.dirty(wt, exclude=[".rail/journal"]))
+    env = {"RAIL_TICKET": t.id, "RAIL_BASE": project.base_ref, "RAIL_ENGINE": sensors.ENGINE}
+    odd = []
+    for p, steps_ in todo:
+        if not setup_projects(project, t.id, wt, [p], run):
+            break
+        for step, files in steps_:
+            here = [posixpath.relpath(path, p["folder"] or ".") for path in files]
+            groups = [here[i:i + FIX_FILES] for i in range(0, len(here), FIX_FILES)] if "{files}" in step["run"] \
+                else [[]]
+            for group in groups:
+                command = step["run"].replace("{files}", " ".join(shlex.quote(path) for path in group))
+                code, output, _ = run_shell(command, folder_of(wt, p), env, configmod.timeout(project.config, "fix"))
+                if code != 0:
+                    said = "ran out of time" if code is None else f"exited {code}: {tail(output, 3)}"
+                    odd.append(f"{step['run'].split(' {files}')[0]} in {p['name']} {said}")
+    after = [path for path in gitx.dirty(wt, exclude=[".rail/journal"]) if path not in before]
+    stray = [path for path in after if path not in changed]
+    if stray:  # a formatter that takes a whole package, or a fix that reached a file the change did not touch
+        tracked = set(gitx.git(["ls-files", "--cached", "-z", "--", *gitx.literal(stray)], wt).stdout.split("\0"))
+        if tracked & set(stray):
+            gitx.git(["checkout", "--quiet", "HEAD", "--", *gitx.literal(sorted(tracked & set(stray)))], wt)
+        for path in set(stray) - tracked:
+            try:
+                os.remove(os.path.join(wt, path))
+            except OSError:
+                pass
+    kept = gitx.stage(wt, [path for path in after if path in changed])
+    if kept:
+        gitx.git(["commit", "--quiet", "-m", message, "--", *gitx.literal(kept)], wt)
+    if kept or odd:
+        run.steps.append({"step": "fix", "status": "ran", "result": "pass", "detail": "; ".join(
+            ([f"changed and committed {', '.join(kept)}"] if kept else []) + odd)})
+    return kept
+
+
 def setup(project, t, run, cwd=None):
     """At a claim: setup for the projects the ticket's scope reaches, then [commands] setup, which holds what
     belongs to the whole repository. A project the change first reaches at ship is set up then."""
@@ -350,11 +421,12 @@ def _stop(run, step):
     return None
 
 
-def check(project, nn, ticket, ref, cwd, tier, run, patch_id, accepted=None, offer=False, again=False):
+def check(project, nn, ticket, ref, cwd, tier, run, patch_id, accepted=None, offer=False, again=False, drive=True):
     """The checks ship and CI share, in order, stopping at the first failure.
 
     Returns the tier the change needs (it may rise), or None when a check failed or, with `offer`, when an AUTO change
-    over [size] cap is offered a split (a split_offered event, and no failure).
+    over [size] cap is offered a split (a split_offered event, and no failure). Without `drive` the product is not
+    started: the checks end after the sensors.
     """
     errors = lint(ticket, expect_id=nn)
     if accepted and not errors:
@@ -440,7 +512,7 @@ def check(project, nn, ticket, ref, cwd, tier, run, patch_id, accepted=None, off
     if not sensors.step(project, nn, ref, cwd, run, patch_id, changed):
         return _stop(run, "sensors")
     # Last: starting the product and driving it is the dearest check, so everything cheaper has passed.
-    if not product.step(project, nn, ref, cwd, run, patch_id, changed):
+    if drive and not product.step(project, nn, ref, cwd, run, patch_id, changed):
         return None
     return tier
 
@@ -516,6 +588,10 @@ def ship(project, f, run):
 
     project.use_trees(ref)  # a manifest the change adds is a project in its own ship, with its profile's rules and paths
     install_tools(project, ref, run)  # and its tools are installed before its checks run
+    run.fixed = fix(project, t, run, f"{t.id}: formatter and safe fixes")
+    if run.failure:  # the setup of a project the fix reached
+        run.not_run(*CHECKS)
+        return run
     patch_id = project.patch_id(ref)
     text = gitx.read_blobs([f"{ref}:{ticket_path(t.id)}"], project.root)[f"{ref}:{ticket_path(t.id)}"]
     tier = check(project, t.id, Ticket(text or ""), ref, wt, f.tier, run, patch_id, accepted=f.accepted,
@@ -578,6 +654,37 @@ def ship(project, f, run):
     return run
 
 
+def precheck(project, f):
+    """The ship's checks on a ticket's committed work, for `rail work`, which runs them after its worker stops. It
+    leaves out the rebase, the split offer, the second run that names a flake, the product and the triage, and it
+    writes no event, so it is no attempt: the ship's own run is the one that counts. The fix step runs first, as in
+    a ship, and its commit may be pushed by a save before the ship: [skip ci]. Returns (the step that failed or None,
+    its output, why the failure is not the worker's to mend or None, the files the fix step changed)."""
+    t, ref = f.t, f.t.ref
+    run = Run(project, t)
+    project.use_trees(ref)
+    install_tools(project, ref, run)
+    fixed = fix(project, t, run, f"{t.id}: formatter and safe fixes [skip ci]")
+    if not run.failure:
+        text = gitx.read_blobs([f"{ref}:{ticket_path(t.id)}"], project.root)[f"{ref}:{ticket_path(t.id)}"]
+        check(project, t.id, Ticket(text or ""), ref, t.worktree, f.tier, run, project.patch_id(ref),
+              accepted=f.accepted, drive=False)
+    if not run.failure:
+        return None, "", None, fixed
+    step, output = run.failure
+    failed = [s for s in run.steps if s.get("result") == "fail"][-1]
+    # What a ship does not count as an attempt is not the worker's to mend either.
+    if failed["status"] == "could_not_run":
+        return step, output, "the machine could not start it", fixed
+    if family(step) in ("verify", "checks", "sensors"):
+        down = tools.down(project)
+        if down:
+            return step, output, f"a tool the project declares is out of reach ({tools.down_said(down)})", fixed
+    if family(step) == "verify" and base_fails_verify(project, step):
+        return step, output, "it fails on the base branch too", fixed
+    return step, output, None, fixed
+
+
 def ship_failed_brief(t, run):
     step, output = run.failure
     if any(s.get("status") == "could_not_run" for s in run.steps):
@@ -588,8 +695,9 @@ def ship_failed_brief(t, run):
     if any(e.get("tools_down") for e in run.events):
         return f"Ship of ticket {t.id} failed at '{step}'.\n{output}\n\nThen run: rail advance {t.id}"
     tried = tried_help(step, ticket_path(t.id))
+    fixed = run.fixed
     return (f"Ship of ticket {t.id} failed at '{step}'.\n{output}\n\nFix it in the worktree, then run: rail advance {t.id}"
-            + (f"\n{tried}" if tried else ""))
+            + (f"\n{tried}" if tried else "") + (f"\n{fixed_said(fixed)}" if fixed else ""))
 
 
 # --- merge -------------------------------------------------------------------------

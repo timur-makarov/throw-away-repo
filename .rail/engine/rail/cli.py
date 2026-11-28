@@ -1633,7 +1633,7 @@ def ci_run(project, f):
     return found[0]["id"] if found else None
 
 
-def commit_work(project, f, run):
+def commit_work(project, f, run, message=None):
     """`advance` commits the agent's in-scope changes with the NN: prefix. Changes outside scope fail."""
     t = f.t
     changes = gitx.dirty(t.worktree, exclude=[".rail/journal"])
@@ -1648,7 +1648,7 @@ def commit_work(project, f, run):
                           + "\nUndo them, or move them to another ticket. Nothing was committed.")
         return False
     gitx.git(["add", "-A", "--", ".", ":(exclude).rail/journal"], t.worktree)
-    gitx.git(["commit", "--quiet", "-m", f"{t.id}: {f.ticket.title}"], t.worktree)
+    gitx.git(["commit", "--quiet", "-m", message or f"{t.id}: {f.ticket.title}"], t.worktree)
     return True
 
 
@@ -2156,18 +2156,67 @@ def cmd_work(project, args):
             else:
                 os.environ["GIT_OPTIONAL_LOCKS"] = before
 
-    worked, reply = work.run(project, f, result, save)
-    work.record(project, nn, worked)
-    tickets, facts = load(project)
+    # After work a ship comes next for, the engine runs the ship's checks itself and the same worker goes on with
+    # what failed, up to [worker] mend_rounds times. In model runs no worker ran the checks before it stopped, and
+    # every failure then cost an attempt and a fresh session one rung up.
+    import time
+    began, limit = time.monotonic(), project.config["worker"]["timeout_minutes"]
+    rounds = project.config["worker"]["mend_rounds"] if code in work.SHIPS else 0
+    mends, first, checked = None, None, None
+    while True:
+        worked, reply = work.run(project, f, result, save, limit - (time.monotonic() - began) / 60, mends)
+        try:
+            checked = prechecked(project, nn) if rounds and worked["end"] == "done" else None
+            if checked:
+                worked["checked"] = checked[0] or "pass"
+        finally:
+            work.record(project, nn, worked)  # whatever the checks did, the run and its cost are recorded
+        detail = ", ".join(x for x in (worked["end"], f"{worked['turns']} turns" if "turns" in worked else "",
+                                       f"${worked['cost_usd']:.2f}" if "cost_usd" in worked else "",
+                                       f"{worked['minutes']} min") if x)
+        receipts.append({"step": "worker", "status": "ran", "result": "pass" if worked["end"] == "done" else "fail",
+                         "detail": detail})
+        tickets, facts = load(project)
+        mended = sum(1 for s in receipts if s["step"] == "worker") - 1
+        if not checked or not checked[0] or checked[2] or mended >= rounds or day_budget(project, tickets) \
+                or first_match(facts[nn])[1] != "agent" or limit - (time.monotonic() - began) / 60 < 1:
+            break  # nothing to mend, or not the worker's to mend, or the rounds, a budget or the wall clock ends it
+        first = first or checked[0]
+        mends, f = checked[0], facts[nn]
+        result = dict(result, action=dict(result["action"], brief=work.mend_brief(nn, checked[0], checked[1], checked[3])))
+    if checked:
+        step, _, why, _ = checked
+        said = [f"{step} fails" if step else "", f"not the worker's to mend: {why}" if why else "",
+                f"after {mended} more {'run' if mended == 1 else 'runs'} of the worker" if mended else "",
+                f"{first} failed first" if first and not step else ""]
+        receipts.append({"step": "precheck", "status": "ran", "result": "fail" if step else "pass",
+                         **({"detail": ", ".join(x for x in said if x)} if any(said) else {})})
     nf = facts[nn]
-    detail = ", ".join(x for x in (worked["end"], f"{worked['turns']} turns" if "turns" in worked else "",
-                                   f"${worked['cost_usd']:.2f}" if "cost_usd" in worked else "",
-                                   f"{worked['minutes']} min") if x)
-    receipts.append({"step": "worker", "status": "ran", "result": "pass" if worked["end"] == "done" else "fail",
-                     "detail": detail})
     command = f"rail advance {nn}"
     return answer(nn, nf.state, "agent", {"kind": "script", "brief": command, "command": command}, "WORKED", receipts,
                   nf.cwd or ".", tier=nf.tier, worked=worked, reply=reply)
+
+
+def prechecked(project, nn):
+    """After a worker's run, when `rail advance` would ship the ticket now: commit the work as advance does and run
+    the ship's checks on it (steps.precheck). Returns (the step that failed or None, its output, why the failure is
+    not the worker's to mend or None, the files the fix step changed), or None when advance would not ship."""
+    tickets, facts = load(project)
+    f = facts[nn]
+    code, owner, _ = first_match(f)
+    if not (f.state == "implementing" and f.worktree and not f.claimed_elsewhere and owner == "agent") or f.rebasing \
+            or code in ("REBASING", "STOPPED", "DIAGNOSE", "STUCK_CONTRACT", "STUCK_SPLIT"):
+        return None
+    project.busy(nn, wait=True)  # no save while the checks run
+    try:
+        run = steps.Run(project, f.t)
+        # [skip ci]: this commit may be pushed by a save before the ship, and the check that counts is the ship's.
+        if not commit_work(project, f, run, f"{nn}: save work in progress [skip ci]"):
+            return run.failure[0], run.failure[1], None, []
+        tickets, facts = load(project)
+        return steps.precheck(project, facts[nn])
+    finally:
+        project.release(nn)
 
 
 # --- saving work in flight ---------------------------------------------------------------
@@ -2678,8 +2727,8 @@ def parser():
     source.add_argument("name", nargs="?", help="the source, .rail/sources/NAME.md")
     verb("save", "commit and push the work in flight as it is, with no checks")
     verb("sensors", "run the sensors on the change as the worktree has it now, before a ship; it records nothing")
-    verb("work", "run [worker] command on a ticket's agent task and record the run; it ships nothing: run rail advance"
-                 " NN after it")
+    verb("work", "run [worker] command on a ticket's agent task and record the run, then run the ship's checks and let"
+                 " the same worker go on with what failed; it ships nothing: run rail advance NN after it")
     stats_ = verb("stats", "what the merged tickets' journals say: tickets by tier, failed steps, and the reviewer's"
                            " cost and hit rate", ticket=False)
     stats_.add_argument("--since", help="count only tickets merged on or after this date, as YYYY-MM-DD")

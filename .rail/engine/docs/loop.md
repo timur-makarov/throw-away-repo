@@ -160,7 +160,7 @@ lost.
 
 ## What work does
 
-`rail work NN` runs one attempt at a ticket's agent work, the way `advance` runs the reviewer. It builds the
+`rail work NN` runs a ticket's agent work, the way `advance` runs the reviewer. It builds the
 brief `next` would give for the ticket, and runs only when that is a ticket's work: `TICKET_LINT`,
 `VERIFY_ASSUMPTIONS`, `IMPLEMENT`, `REVERT`, `STEP_FAILED`, `RED_CHECK`, `ANSWER_FINDINGS`, `CONFLICT`, `REBASING`,
 `SPLIT`, a sweep's `SWEEP_TICKETS` (`rail docs sweep`), `AFTER_DROPPED`, `STUCK_CONTRACT` or `STUCK_SPLIT`. For any other
@@ -189,9 +189,37 @@ event with no cost. A run log, one line per tool call, is appended to `.git/rail
 committed: a command line can carry a token. While a rebase is open in the worktree the event waits in the
 local cache, and the next `rail work` or `rail advance` writes it once the rebase has ended.
 
+**The checks after the run.** After work that a ship comes after (`IMPLEMENT`, `REVERT`, `STEP_FAILED`,
+`RED_CHECK`, `ANSWER_FINDINGS`), when the run ended `done`, `rail work` commits the work as `advance` would and
+runs the ship's checks on it itself: every step from `ticket-lint` to `sensors`. It leaves out the rebase, the
+split offer, the second run that names a flake, the product step and the triage. It writes no `step` event, so
+nothing it finds is an attempt. When a step fails, the same worker session goes on with a brief that holds the
+step and its output, and the checks run again after it, at most `[worker] mend_rounds` times (2). With 0,
+`rail work` runs no check.
+
+No further run starts when the failure is not the worker's to mend (the machine could not start the command,
+a declared tool is out of reach, or `verify` fails on the base branch too), when the ticket or the day is over
+its budget, or when under a minute of `[worker] timeout_minutes` is left: the runs of one `rail work` share
+that wall clock, and the time of the checks comes on top of it. Each run has its own `worked` event. Its
+`checked` is `pass` or the step that failed after the run, and `mends` is the step a further run was started
+on. `rail stats` counts both.
+
+Why the engine runs them: the build guide asks the worker to run the checks before it stops, and in 30 model
+runs none did (`rail docs guides`). Each failure then cost an attempt and a fresh session one rung up the
+ladder. With the rounds, in 18 runs of a worker on claude-sonnet-5-5 on the Python sample project, the checks
+failed after the first run in 14 (at `verify` in 10, at `sensors` in 4). The same session mended each in one
+more run, but for one whose mend of `verify` failed `sensors` and took a run more, and no ship failed. Twelve of those runs were the tickets of an earlier
+test in which 7 of 12 had a failed ship: 21 worker runs for 2.16 dollars became 20 for 2.28, with no attempt
+spent. Other languages and models were not run, and of the steps only `verify` and `sensors` failed.
+
+The ship's own run stays the one that counts, so on work that was right the first time `verify`, the `Check:`
+lines and the sensors run twice: once here and once in the ship. That is the price of the rounds, and
+`mend_rounds = 0` takes it away.
+
 `rail work` ships nothing. It answers `WORKED`, with `rail advance NN` as the command to run next and the
-worker's last words in `reply`. Its `worker` step fails when the run didn't end `done`; `advance` then ships
-what is there and counts it, as after any attempt.
+worker's last words in `reply`. Its `worker` step fails when the run didn't end `done`, and its `precheck`
+step, the last run of the checks, fails when a step still fails after the last run; `advance` then ships what
+is there and counts it, as after any attempt.
 
 ## Other verbs
 

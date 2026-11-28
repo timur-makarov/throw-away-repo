@@ -1,6 +1,7 @@
-"""`rail work NN`: one attempt at a ticket's agent work. The engine starts [worker] command as it starts the reviewer,
-keeps the ticket's claim alive while it works, and records the run: a `worked` event in the journal, and a run log in
-the local cache. It ships nothing: the runner runs `rail advance NN` after it."""
+"""`rail work NN`: a ticket's agent work. The engine starts [worker] command as it starts the reviewer, keeps the
+ticket's claim alive while it works, and records the run: a `worked` event in the journal, and a run log in the local
+cache. After work a ship comes after, it runs the ship's checks and the same worker goes on with what failed (the
+rounds are in cli.cmd_work). It ships nothing: the runner runs `rail advance NN` after it."""
 
 import json
 import os
@@ -17,6 +18,8 @@ from .util import shell
 # The answers whose brief a worker does: a ticket's agent work, after which the runner runs rail advance NN.
 CODES = ("TICKET_LINT", "VERIFY_ASSUMPTIONS", "IMPLEMENT", "REVERT", "STEP_FAILED", "RED_CHECK", "ANSWER_FINDINGS", "CONFLICT",
          "REBASING", "SPLIT", "SWEEP_TICKETS", "AFTER_DROPPED", "STUCK_CONTRACT", "STUCK_SPLIT")
+# The answers whose work a ship comes after: after these, rail work runs the ship's checks itself.
+SHIPS = ("IMPLEMENT", "REVERT", "STEP_FAILED", "RED_CHECK", "ANSWER_FINDINGS")
 # The line added to the brief. Inside the run, the verbs in REFUSED refuse (RAIL_WORKER is set).
 LAST_LINE = ("When you are done, or can't go on, reply in one line. Don't run `rail advance`: the runner runs it after"
              " you exit.")
@@ -31,6 +34,18 @@ RUNNERS = (("uv", "run"), ("npx",), ("pnpm", "exec"), ("poetry", "run"), ("bundl
 def refusal(verb):
     return (f"This is a worker run that rail work started (RAIL_WORKER is set), and rail {verb} is the runner's to run"
             " after you exit: finish the brief, then reply in one line.")
+
+
+def mend_brief(nn, step, output, fixed=()):
+    """What the same worker is told when the ship's checks, run by rail work after it stopped, fail. `fixed` are
+    the files the fix step changed before them."""
+    # Tested with a model run on 2026-11-28 (claude-sonnet-5-5, the Python sample): after 10 failures at `verify` and 5
+    # at `sensors`, the next run of the checks passed but once (the mend of a `verify` failure failed `sensors`, and
+    # the run after that passed). Other steps: not tested.
+    from .steps import fixed_said
+    return (f"You stopped, and the checks a ship runs were run on your work as it stands. '{step}' failed.\n{output}\n\n"
+            f"Nothing was recorded and this is no attempt. Mend it in the worktree of ticket {nn}."
+            + (f"\n{fixed_said(fixed)}" if fixed else ""))
 
 
 # --- running the command -------------------------------------------------------------------
@@ -61,13 +76,12 @@ def _start(command, cwd, env, brief):
     return proc, out, err, threads
 
 
-def _run(project, command, cwd, env, brief, save):
-    """One run of the command. Every [claim] save_minutes, `save()` keeps the claim alive. Past [worker]
-    timeout_minutes the process group is ended. Returns (exit code or None past the timeout, stdout lines, stderr
-    lines, seconds)."""
+def _run(project, command, cwd, env, brief, save, minutes):
+    """One run of the command. Every [claim] save_minutes, `save()` keeps the claim alive. Past `minutes` the process
+    group is ended. Returns (exit code or None past the timeout, stdout lines, stderr lines, seconds)."""
     period = max(60 * project.config["claim"]["save_minutes"], 1)
     began = time.monotonic()
-    deadline = began + 60 * project.config["worker"]["timeout_minutes"]
+    deadline = began + 60 * minutes
     proc, out, err, threads = _start(command, cwd, env, brief)
     next_save = began + period
     while True:
@@ -229,9 +243,11 @@ def previous(project, f):
     return found[-1] if found else None
 
 
-def run(project, f, result, save):
-    """Run [worker] command once on the brief of `result` (the answer `next` gives for the ticket). Returns (the
-    `worked` event, the worker's reply)."""
+def run(project, f, result, save, minutes=None, mends=None):
+    """Run [worker] command once on the brief of `result` (the answer `next` gives for the ticket), for at most
+    `minutes` ([worker] timeout_minutes when none is given). `mends`: the step whose failure in rail work's own run
+    of the checks this run was started on. Returns (the `worked` event, the worker's reply)."""
+    minutes = project.config["worker"]["timeout_minutes"] if minutes is None else minutes
     action, code = result["action"], result["reason"]["code"]
     model, effort = action.get("model", ""), action.get("effort", "")
     last = previous(project, f)
@@ -247,7 +263,7 @@ def run(project, f, result, save):
     resume_failed = False
     while True:
         env["RAIL_SESSION"] = resume
-        exit_code, out, err, seconds = _run(project, command, cwd, env, brief, save)
+        exit_code, out, err, seconds = _run(project, command, cwd, env, brief, save, minutes)
         found, session, calls = read(out)
         if exit_code is None:
             end = "timeout"
@@ -267,6 +283,8 @@ def run(project, f, result, save):
               "resumed": bool(resume)}
     if resume_failed:
         fields["resume_failed"] = True
+    if mends:
+        fields["mends"] = mends
     if found and exit_code is not None and isinstance(found.get("total_cost_usd"), (int, float)):
         fields["cost_usd"] = found["total_cost_usd"]
     if isinstance(turns, int):
