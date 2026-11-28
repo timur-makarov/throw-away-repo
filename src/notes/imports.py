@@ -10,7 +10,7 @@ def import_lines(store: Store, path: str) -> tuple[int, int]:
         for line in lines:
             try:
                 store.add(line.strip())
-            except Exception:
+            except ValueError:
                 skipped += 1
                 continue
             added += 1
