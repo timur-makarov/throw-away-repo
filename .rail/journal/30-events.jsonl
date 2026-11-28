@@ -1,3 +1,5 @@
 {"v":1,"at":"2026-11-28T12:41:37Z","ticket":"30","event":"requested","via":"add","channel":"session","grilled":false,"assumed":0}
 {"v":1,"at":"2026-11-28T12:41:42Z","ticket":"30","event":"accepted","by":"engine","via":"lint","tier":"PERSON","contract":"63ab2d13ac08","done":"a892456a8ad0","scope_paths":[".github/workflows/**"],"kinds":["runs-with-secrets"],"gh_calls":39}
 {"v":1,"at":"2026-11-28T12:41:44Z","ticket":"30","event":"claimed","session":"session-a","takeover":false,"gh_calls":1}
+{"v":1,"at":"2026-11-28T12:41:46Z","ticket":"30","event":"step","step":"setup:root","status":"ran","result":"pass","detail":"exit 0","duration_ms":677}
+{"v":1,"at":"2026-11-28T12:41:47Z","ticket":"30","event":"step","step":"setup:tools/report","status":"ran","result":"pass","detail":"exit 0","duration_ms":62}
