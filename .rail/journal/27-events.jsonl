@@ -2,3 +2,4 @@
 {"v":1,"at":"2026-11-28T12:25:30Z","ticket":"27","event":"accepted","by":"engine","via":"lint","tier":"AUTO","contract":"26f8564dbe42","done":"965088f46591","scope_paths":["src/**","tests/**"],"kinds":[]}
 {"v":1,"at":"2026-11-28T12:25:33Z","ticket":"27","event":"claimed","session":"session-a","takeover":false,"gh_calls":22}
 {"v":1,"at":"2026-11-28T12:25:35Z","ticket":"27","event":"step","step":"setup:root","status":"ran","result":"pass","detail":"exit 0","duration_ms":37}
+{"v":1,"at":"2026-11-28T12:25:37Z","ticket":"27","event":"base_checks","base":"83c6dd0833be","checks":[{"command":"uv run pytest -q tests/test_trim.py","result":"red"}]}
