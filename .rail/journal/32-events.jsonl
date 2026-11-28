@@ -18,3 +18,4 @@
 {"v":1,"at":"2026-11-28T12:46:52Z","ticket":"32","event":"step","step":"product","status":"ran","result":"pass","patch_id":"45da33d9d96bc59a00461235326b7b3757189e7c","duration_ms":180}
 {"v":1,"at":"2026-11-28T12:46:52Z","ticket":"32","event":"step","step":"product:api","status":"ran","result":"pass","patch_id":"45da33d9d96bc59a00461235326b7b3757189e7c","detail":"1 evidence file","duration_ms":68}
 {"v":1,"at":"2026-11-28T12:46:52Z","ticket":"32","event":"shipped","patch_id":"45da33d9d96bc59a00461235326b7b3757189e7c","head":"977f8b9b035d","tier":"AUTO","size":4,"gh_calls":2}
+{"v":1,"at":"2026-11-28T12:46:55Z","ticket":"32","event":"step","step":"review","status":"ran","result":"pass","patch_id":"45da33d9d96bc59a00461235326b7b3757189e7c","detail":"run 1: 0 blocking, 0 findings","duration_ms":19,"cost_usd":0.01,"gh_calls":2}
