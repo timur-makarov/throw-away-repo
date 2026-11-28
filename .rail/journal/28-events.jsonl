@@ -4,3 +4,18 @@
 {"v":1,"at":"2026-11-28T12:38:22Z","ticket":"28","event":"step","step":"setup:root","status":"ran","result":"pass","detail":"exit 0","duration_ms":26}
 {"v":1,"at":"2026-11-28T12:38:24Z","ticket":"28","event":"base_checks","base":"72421816a37d","checks":[{"command":"cd tools/report && uv run pytest -q","result":"red"}]}
 {"v":1,"at":"2026-11-28T12:38:28Z","ticket":"28","event":"guided","situation":"start","path":".rail/engine/guides/build.md","gh_calls":3}
+{"v":1,"at":"2026-11-28T12:38:32Z","ticket":"28","event":"step","step":"ticket-lint","status":"ran","result":"pass","patch_id":"b00805fee34242c19757c970bd850d0cd32c16c2"}
+{"v":1,"at":"2026-11-28T12:38:32Z","ticket":"28","event":"step","step":"assumptions","status":"ran","result":"pass","patch_id":"b00805fee34242c19757c970bd850d0cd32c16c2"}
+{"v":1,"at":"2026-11-28T12:38:32Z","ticket":"28","event":"step","step":"scope","status":"ran","result":"pass","patch_id":"b00805fee34242c19757c970bd850d0cd32c16c2"}
+{"v":1,"at":"2026-11-28T12:38:32Z","ticket":"28","event":"step","step":"rules","status":"ran","result":"pass","patch_id":"b00805fee34242c19757c970bd850d0cd32c16c2"}
+{"v":1,"at":"2026-11-28T12:38:32Z","ticket":"28","event":"step","step":"size","status":"ran","result":"pass","patch_id":"b00805fee34242c19757c970bd850d0cd32c16c2","detail":"size 43/600"}
+{"v":1,"at":"2026-11-28T12:38:32Z","ticket":"28","event":"step","step":"doc-lint","status":"ran","result":"pass","patch_id":"b00805fee34242c19757c970bd850d0cd32c16c2"}
+{"v":1,"at":"2026-11-28T12:38:34Z","ticket":"28","event":"step","step":"setup:root","status":"ran","result":"pass","detail":"exit 0","duration_ms":2046}
+{"v":1,"at":"2026-11-28T12:38:38Z","ticket":"28","event":"step","step":"verify:root","status":"ran","result":"pass","patch_id":"b00805fee34242c19757c970bd850d0cd32c16c2","detail":"exit 0","duration_ms":3908}
+{"v":1,"at":"2026-11-28T12:38:38Z","ticket":"28","event":"step","step":"setup:tools/report","status":"ran","result":"pass","detail":"exit 0","duration_ms":24}
+{"v":1,"at":"2026-11-28T12:38:39Z","ticket":"28","event":"step","step":"verify:tools/report","status":"ran","result":"pass","patch_id":"b00805fee34242c19757c970bd850d0cd32c16c2","detail":"exit 0","duration_ms":1286}
+{"v":1,"at":"2026-11-28T12:38:39Z","ticket":"28","event":"step","step":"verify","status":"ran","result":"pass","patch_id":"b00805fee34242c19757c970bd850d0cd32c16c2","detail":"exit 0","duration_ms":455}
+{"v":1,"at":"2026-11-28T12:38:40Z","ticket":"28","event":"step","step":"checks","status":"ran","result":"pass","patch_id":"b00805fee34242c19757c970bd850d0cd32c16c2","detail":"cd tools/report && uv run pytest -q","duration_ms":235}
+{"v":1,"at":"2026-11-28T12:38:40Z","ticket":"28","event":"step","step":"product","status":"ran","result":"pass","patch_id":"b00805fee34242c19757c970bd850d0cd32c16c2","duration_ms":163}
+{"v":1,"at":"2026-11-28T12:38:40Z","ticket":"28","event":"step","step":"product:api","status":"ran","result":"pass","patch_id":"b00805fee34242c19757c970bd850d0cd32c16c2","detail":"1 evidence file","duration_ms":52}
+{"v":1,"at":"2026-11-28T12:38:40Z","ticket":"28","event":"shipped","patch_id":"b00805fee34242c19757c970bd850d0cd32c16c2","head":"400bded3086c","tier":"AUTO","size":43,"gh_calls":2}
