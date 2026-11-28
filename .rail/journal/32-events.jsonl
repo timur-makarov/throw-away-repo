@@ -3,3 +3,4 @@
 {"v":1,"at":"2026-11-28T12:46:36Z","ticket":"32","event":"claimed","session":"session-a","takeover":false,"gh_calls":39}
 {"v":1,"at":"2026-11-28T12:46:38Z","ticket":"32","event":"step","step":"setup:root","status":"ran","result":"pass","detail":"exit 0","duration_ms":785}
 {"v":1,"at":"2026-11-28T12:46:38Z","ticket":"32","event":"step","step":"setup:tools/report","status":"ran","result":"pass","detail":"exit 0","duration_ms":72}
+{"v":1,"at":"2026-11-28T12:46:40Z","ticket":"32","event":"base_checks","base":"a26b75d7a5bf","checks":[{"command":"test -f infra/main.tf","result":"red"}]}
