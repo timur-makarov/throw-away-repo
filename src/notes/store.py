@@ -37,3 +37,9 @@ class Store:
         with self.db:
             changed = self.db.execute("UPDATE notes SET done = 1 WHERE id = ?", (note_id,))
         return changed.rowcount == 1
+
+    def open_count(self) -> int:
+        rows: list[tuple[int]] = self.db.execute(
+            "SELECT COUNT(*) FROM notes WHERE done = 0"
+        ).fetchall()
+        return rows[0][0]

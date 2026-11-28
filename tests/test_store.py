@@ -21,3 +21,10 @@ class StoreTest(unittest.TestCase):
         self.assertIs(store.finish(first["id"]), True)
         self.assertEqual([n["done"] for n in store.all()], [True, False])
         self.assertIs(store.finish(99), False)
+
+    def test_the_open_count_leaves_out_what_is_finished(self) -> None:
+        store = Store()
+        first = store.add("write the report")
+        store.add("send it")
+        store.finish(first["id"])
+        self.assertEqual(store.open_count(), 1)
