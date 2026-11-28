@@ -1,0 +1,2 @@
+{"v":1,"at":"2026-11-28T12:25:30Z","ticket":"27","event":"requested","via":"intake","channel":"github","grilled":false,"assumed":0,"external_id":"github#68","filed_by":"timur-makarov"}
+{"v":1,"at":"2026-11-28T12:25:30Z","ticket":"27","event":"accepted","by":"engine","via":"lint","tier":"AUTO","contract":"26f8564dbe42","done":"965088f46591","scope_paths":["src/**","tests/**"],"kinds":[]}
