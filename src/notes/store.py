@@ -20,8 +20,7 @@ class Store:
         )
 
     def add(self, title: str) -> Note:
-        title = title.strip()
-        if not title:
+        if not title.strip():
             raise ValueError("a note needs a title")
         with self.db:
             row = self.db.execute("INSERT INTO notes (title, done) VALUES (?, 0)", (title,))
