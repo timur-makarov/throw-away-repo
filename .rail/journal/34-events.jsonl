@@ -18,3 +18,17 @@
 {"v":1,"at":"2026-11-28T15:51:30Z","ticket":"34","event":"step","step":"sensors","status":"ran","result":"fail","patch_id":"c57dc244663729877f1844074c8894af07dd3378","detail":"1 violations: python-lint","duration_ms":180,"signature":"sensors:d43867424847","gh_calls":2}
 {"v":1,"at":"2026-11-28T15:51:38Z","ticket":"34","event":"worked","code":"STEP_FAILED","model":"claude-sonnet-5-5","effort":"high","end":"error","minutes":0.0,"resumed":false,"counts":{"failed":0,"not_found":0,"denied":0,"reread":0},"gh_calls":3}
 {"v":1,"at":"2026-11-28T15:52:23Z","ticket":"34","event":"worked","code":"STEP_FAILED","model":"claude-sonnet-5-5","effort":"high","end":"done","minutes":0.2,"resumed":false,"cost_usd":0.07182920000000001,"turns":5,"session":"943c2737-9eac-4e35-a9bc-6018841886f7","counts":{"failed":0,"not_found":0,"denied":0,"reread":0},"gh_calls":3}
+{"v":1,"at":"2026-11-28T15:52:33Z","ticket":"34","event":"step","step":"ticket-lint","status":"ran","result":"pass","patch_id":"81e56148299dc4306d05fa7cd2e6ddbd14d2c9a2"}
+{"v":1,"at":"2026-11-28T15:52:33Z","ticket":"34","event":"step","step":"assumptions","status":"ran","result":"pass","patch_id":"81e56148299dc4306d05fa7cd2e6ddbd14d2c9a2"}
+{"v":1,"at":"2026-11-28T15:52:33Z","ticket":"34","event":"step","step":"scope","status":"ran","result":"pass","patch_id":"81e56148299dc4306d05fa7cd2e6ddbd14d2c9a2"}
+{"v":1,"at":"2026-11-28T15:52:33Z","ticket":"34","event":"step","step":"rules","status":"ran","result":"pass","patch_id":"81e56148299dc4306d05fa7cd2e6ddbd14d2c9a2"}
+{"v":1,"at":"2026-11-28T15:52:33Z","ticket":"34","event":"step","step":"size","status":"ran","result":"pass","patch_id":"81e56148299dc4306d05fa7cd2e6ddbd14d2c9a2","detail":"size 27/600"}
+{"v":1,"at":"2026-11-28T15:52:33Z","ticket":"34","event":"step","step":"doc-lint","status":"ran","result":"pass","patch_id":"81e56148299dc4306d05fa7cd2e6ddbd14d2c9a2"}
+{"v":1,"at":"2026-11-28T15:52:36Z","ticket":"34","event":"step","step":"verify:root","status":"ran","result":"pass","patch_id":"81e56148299dc4306d05fa7cd2e6ddbd14d2c9a2","detail":"exit 0","duration_ms":2895}
+{"v":1,"at":"2026-11-28T15:52:37Z","ticket":"34","event":"step","step":"verify:tools/report","status":"ran","result":"pass","patch_id":"81e56148299dc4306d05fa7cd2e6ddbd14d2c9a2","detail":"exit 0","duration_ms":643}
+{"v":1,"at":"2026-11-28T15:52:37Z","ticket":"34","event":"step","step":"verify","status":"ran","result":"pass","patch_id":"81e56148299dc4306d05fa7cd2e6ddbd14d2c9a2","detail":"exit 0","duration_ms":392}
+{"v":1,"at":"2026-11-28T15:52:37Z","ticket":"34","event":"step","step":"checks","status":"ran","result":"pass","patch_id":"81e56148299dc4306d05fa7cd2e6ddbd14d2c9a2","detail":"uv run pytest -q tests/test_imports.py","duration_ms":217}
+{"v":1,"at":"2026-11-28T15:52:38Z","ticket":"34","event":"step","step":"sensors","status":"ran","result":"pass","patch_id":"81e56148299dc4306d05fa7cd2e6ddbd14d2c9a2","duration_ms":210}
+{"v":1,"at":"2026-11-28T15:52:38Z","ticket":"34","event":"step","step":"product","status":"ran","result":"pass","patch_id":"81e56148299dc4306d05fa7cd2e6ddbd14d2c9a2","duration_ms":172}
+{"v":1,"at":"2026-11-28T15:52:38Z","ticket":"34","event":"step","step":"product:api","status":"ran","result":"pass","patch_id":"81e56148299dc4306d05fa7cd2e6ddbd14d2c9a2","detail":"1 evidence file","duration_ms":62}
+{"v":1,"at":"2026-11-28T15:52:38Z","ticket":"34","event":"shipped","patch_id":"81e56148299dc4306d05fa7cd2e6ddbd14d2c9a2","head":"eeb61e935dba","tier":"AUTO","size":27,"gh_calls":3}
