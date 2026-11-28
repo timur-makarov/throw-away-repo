@@ -1,3 +1,4 @@
 {"v":1,"at":"2026-11-28T12:38:16Z","ticket":"28","event":"requested","via":"add","channel":"session","grilled":false,"assumed":0}
 {"v":1,"at":"2026-11-28T12:38:16Z","ticket":"28","event":"accepted","by":"engine","via":"lint","tier":"AUTO","contract":"4d03f9272097","done":"56ec31eb25d1","scope_paths":[".gitignore","ARCHITECTURE.md","pyproject.toml","tools/**","uv.lock"],"kinds":[]}
 {"v":1,"at":"2026-11-28T12:38:21Z","ticket":"28","event":"claimed","session":"session-a","takeover":false,"gh_calls":109}
+{"v":1,"at":"2026-11-28T12:38:22Z","ticket":"28","event":"step","step":"setup:root","status":"ran","result":"pass","detail":"exit 0","duration_ms":26}
