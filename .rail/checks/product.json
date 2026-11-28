@@ -1,0 +1,1 @@
+{"start": "PYTHONPATH=src exec python3 -m notes {port} {run}/notes.db", "path": "/notes"}
