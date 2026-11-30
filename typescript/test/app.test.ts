@@ -1,6 +1,6 @@
 // The app driven over a real socket, as a browser or a client would use it.
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { afterAll as after, beforeAll as before, test } from "vitest";
 
 import { serve } from "../bin/serve.mjs";
 import { app } from "../src/app.ts";

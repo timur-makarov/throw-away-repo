@@ -34,6 +34,10 @@ export class Notes {
     return true;
   }
 
+  openCount(): number {
+    return this.items.filter((note) => !note.done).length;
+  }
+
   all(): Note[] {
     return this.items.map((note) => ({ ...note }));
   }
