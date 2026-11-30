@@ -3,6 +3,7 @@ package notes
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 )
@@ -73,7 +74,7 @@ func (s *Store) Rename(id int, title string) (bool, error) {
 func (s *Store) RenameAll(titles map[int]string) error {
 	for id, title := range titles {
 		if _, err := s.Rename(id, title); err != nil {
-			return err
+			return fmt.Errorf("note %d: %w", id, err)
 		}
 	}
 	return nil
