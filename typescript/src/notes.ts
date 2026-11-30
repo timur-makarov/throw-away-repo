@@ -38,6 +38,10 @@ export class Notes {
     return this.items.filter((note) => !note.done).length;
   }
 
+  doneCount(): number {
+    return this.items.filter((note) => note.done).length;
+  }
+
   all(): Note[] {
     return this.items.map((note) => ({ ...note }));
   }
