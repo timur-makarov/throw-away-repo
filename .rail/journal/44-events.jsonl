@@ -1,0 +1,2 @@
+{"v":1,"at":"2026-11-30T14:49:16Z","ticket":"44","event":"requested","via":"add","channel":"session","grilled":false,"assumed":0}
+{"v":1,"at":"2026-11-30T14:49:16Z","ticket":"44","event":"accepted","by":"engine","via":"lint","tier":"AUTO","contract":"92dc228136fb","done":"13fc5934dedf","scope_paths":["rust/Cargo.lock","rust/crates/notes/**"],"kinds":[]}
