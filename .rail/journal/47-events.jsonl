@@ -18,3 +18,4 @@
 {"v":1,"at":"2026-11-30T16:38:29Z","ticket":"47","event":"step","step":"setup:root","status":"ran","result":"pass","detail":"exit 0","duration_ms":1014}
 {"v":1,"at":"2026-11-30T16:38:29Z","ticket":"47","event":"step","step":"setup:tools/report","status":"ran","result":"pass","detail":"exit 0","duration_ms":86}
 {"v":1,"at":"2026-11-30T16:38:46Z","ticket":"47","event":"step","step":"sweep","status":"ran","result":"fail","patch_id":"","counted":false,"detail":"invalid output: the output is not JSON","duration_ms":14,"signature":"sweep:4c573bde1a2a","gh_calls":15}
+{"v":1,"at":"2026-11-30T16:39:01Z","ticket":"47","event":"step","step":"sweep","status":"ran","result":"fail","patch_id":"","counted":false,"detail":"invalid output: the output is not JSON","duration_ms":15,"signature":"sweep:4c573bde1a2a","gh_calls":9}
