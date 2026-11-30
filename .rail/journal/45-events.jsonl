@@ -1,0 +1,2 @@
+{"v":1,"at":"2026-11-30T14:58:24Z","ticket":"45","event":"requested","via":"add","channel":"session","grilled":false,"assumed":0}
+{"v":1,"at":"2026-11-30T14:58:24Z","ticket":"45","event":"accepted","by":"engine","via":"lint","tier":"AUTO","contract":"40e7103229bf","done":"060fefc9c57f","scope_paths":["typescript/package.json","typescript/pnpm-lock.yaml","typescript/src/**","typescript/test/**"],"kinds":[]}
