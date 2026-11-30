@@ -3,6 +3,7 @@ package notes
 
 import (
 	"errors"
+	"strings"
 	"sync"
 )
 
@@ -24,6 +25,7 @@ type Store struct {
 
 // Add keeps a new note and returns it.
 func (s *Store) Add(title string) (Note, error) {
+	title = strings.TrimSpace(title)
 	if title == "" {
 		return Note{}, ErrNoTitle
 	}
