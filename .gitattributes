@@ -2,3 +2,4 @@
 **/*_pb2_grpc.py linguist-generated
 tools/report/**/*_pb2.py linguist-generated
 tools/report/**/*_pb2_grpc.py linguist-generated
+go/**/*.pb.go linguist-generated
