@@ -1,0 +1,15 @@
+{
+  "name": "notes-zq7-report",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"test/**/*.test.ts\""
+  },
+  "dependencies": {
+    "notes-zq7-core": "0.1.0"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}
