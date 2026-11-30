@@ -33,8 +33,6 @@ class Store:
         title = title.strip()
         if not title:
             raise ValueError("a note needs a title")
-        if len(title) > 200:
-            raise ValueError("a title is at most 200 characters")
         with self.db:
             changed = self.db.execute("UPDATE notes SET title = ? WHERE id = ?", (title, note_id))
         return changed.rowcount == 1
