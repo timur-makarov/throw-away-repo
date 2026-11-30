@@ -1,0 +1,2 @@
+{"v":1,"at":"2026-11-30T15:14:10Z","ticket":"47","event":"requested","via":"sweep","channel":"engine","grilled":false,"assumed":0,"external_id":"sweep#31ccddcd679c"}
+{"v":1,"at":"2026-11-30T15:14:10Z","ticket":"47","event":"accepted","by":"engine","via":"lint","tier":"AUTO","contract":"d629cb6859c5","done":"a0bac389f806","scope_paths":[".rail/journal/**"],"kinds":[]}
