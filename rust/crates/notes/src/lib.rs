@@ -118,6 +118,19 @@ impl Notes {
         self.items.last().map(|note| note.title.as_str())
     }
 
+    /// The notes, each after its number: `1. title`.
+    pub fn numbered(&self) -> String {
+        let mut text = String::new();
+        let mut buffer = itoa::Buffer::new();
+        for (at, note) in self.items.iter().enumerate() {
+            text.push_str(buffer.format(at + 1));
+            text.push_str(". ");
+            text.push_str(&note.title);
+            text.push('\n');
+        }
+        text
+    }
+
     pub fn all(&self) -> &[Note] {
         &self.items
     }
