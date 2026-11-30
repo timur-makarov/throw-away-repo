@@ -72,9 +72,6 @@ impl Notes {
         if title.is_empty() {
             return Err(Error::NoTitle);
         }
-        if title.chars().count() > 200 {
-            return Err(Error::NoTitle);
-        }
         match number.checked_sub(1).and_then(|at| self.items.get_mut(at)) {
             Some(note) => {
                 note.title = title.to_string();
