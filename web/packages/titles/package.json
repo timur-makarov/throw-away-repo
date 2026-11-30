@@ -1,0 +1,16 @@
+{
+  "name": "notes-zq7-titles",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/titles.ts",
+  "scripts": {
+    "test": "node --test \"test/**/*.test.ts\""
+  },
+  "dependencies": {
+    "notes-zq7-core": "file:../core"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}
