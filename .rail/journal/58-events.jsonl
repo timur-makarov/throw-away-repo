@@ -1,0 +1,2 @@
+{"v":1,"at":"2026-11-30T16:50:47Z","ticket":"58","event":"requested","via":"add","channel":"session","grilled":false,"assumed":0}
+{"v":1,"at":"2026-11-30T16:50:47Z","ticket":"58","event":"accepted","by":"engine","via":"lint","tier":"AUTO","contract":"07c3de385849","done":"1589a0ed448a","scope_paths":["web/package-lock.json","web/packages/titles/**"],"kinds":[]}
