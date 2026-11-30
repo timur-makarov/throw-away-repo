@@ -582,14 +582,15 @@ def check(layout):
 
 def reach(branch, base, files):
     """The names of the projects a change of these files reaches, in the order their checks run: a project before
-    the projects that use it. A file reaches the projects it is inside, on the branch and on the base, and every
-    project that uses one of them, through `uses` to the end. A workspace's own file reaches the workspace's members
+    the projects that use it. A file reaches the projects it is inside, on the branch and, where the base has the
+    file, on the base, and every project that uses one of them, through `uses` to the end. A file the change adds
+    was no project's on the base: a new project's file does not reach the project its folder was in. A workspace's own file reaches the workspace's members
     and not the project whose folder holds the workspace's, such as a Python project at the root above rust/.
     A file inside no project reaches every project. The projects are the branch's: one the change removes has no
     checks left to run."""
     hit, everything = set(), False
     for path in files:
-        for layout in (branch, base):
+        for layout in (branch, base) if path in base.tree.names else (branch,):
             space = layout.workspace_of(path)
             hit.update(layout.members(space) if space else (p["name"] for p in layout.owners(path)))
         # Inside no project: judged on the branch where the file still is, and on the base where the change removed it.

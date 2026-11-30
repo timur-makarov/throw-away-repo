@@ -261,9 +261,11 @@ the branch's commits. They run at the repository's root on every change, after t
   `uses` to the end. A project runs before the projects that use it.
 - A changed file inside no project reaches every project: a root manifest, a CI workflow,
   `.rail/config.toml`.
-- A workspace's own file reaches that workspace's members.
+- A workspace's own file (its lockfile, its manifest) reaches that workspace's members and no project outside
+  it, such as a project at the repository's root whose folder holds the workspace's.
 - The projects are worked out from the base and from the branch, so a manifest a change adds makes a project in
-  its own ship, and a file counts for the projects it is inside on either side.
+  its own ship. A file the base has counts for the projects it is inside on either side. A file the change adds
+  counts for the branch's alone: the files of a new project do not reach the project its folder was in.
 
 At the claim, `setup` runs for the projects the ticket's `scope_paths` reach, each as its own step
 `setup:NAME`, then `[commands] setup` as `setup`. At ship and in CI, `verify` runs for the projects the changed
