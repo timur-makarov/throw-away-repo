@@ -21,6 +21,19 @@ export class Notes {
     return note.title;
   }
 
+  rename(id: number, given: string): boolean {
+    const title = given.trim();
+    if (title === "") {
+      throw new Error("a note needs a title");
+    }
+    const note = this.items.find((item) => item.id === id);
+    if (note === undefined) {
+      return false;
+    }
+    note.title = title;
+    return true;
+  }
+
   all(): Note[] {
     return this.items.map((note) => ({ ...note }));
   }
