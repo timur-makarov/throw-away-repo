@@ -1,0 +1,16 @@
+{
+  "name": "notes-zq7-summary",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/summary.ts",
+  "scripts": {
+    "test": "node --test \"test/**/*.test.ts\""
+  },
+  "dependencies": {
+    "notes-zq7-core": "0.1.0"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}
