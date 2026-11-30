@@ -5,3 +5,4 @@
 {"v":1,"at":"2026-11-30T16:50:59Z","ticket":"58","event":"step","step":"setup:web/packages/report","status":"ran","result":"pass","detail":"exit 0","duration_ms":610}
 {"v":1,"at":"2026-11-30T16:51:00Z","ticket":"58","event":"step","step":"setup:web/packages/summary","status":"ran","result":"pass","detail":"exit 0","duration_ms":673}
 {"v":1,"at":"2026-11-30T16:51:02Z","ticket":"58","event":"base_checks","base":"36c1f8d056d8","checks":[{"command":"cd web/packages/titles && npm test","result":"red"}]}
+{"v":1,"at":"2026-11-30T16:51:08Z","ticket":"58","event":"guided","situation":"start","path":".rail/engine/guides/build.md","gh_calls":3}
