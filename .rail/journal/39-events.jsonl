@@ -1,2 +1,3 @@
 {"v":1,"at":"2026-11-30T11:50:00Z","ticket":"39","event":"requested","via":"add","channel":"session","grilled":false,"assumed":0}
 {"v":1,"at":"2026-11-30T11:50:00Z","ticket":"39","event":"accepted","by":"engine","via":"lint","tier":"AUTO","contract":"1705cff0823e","done":"28293be8a51e","scope_paths":["typescript/src/**","typescript/test/**"],"kinds":[]}
+{"v":1,"at":"2026-11-30T11:50:11Z","ticket":"39","event":"claimed","session":"session-a","takeover":false,"gh_calls":64}
