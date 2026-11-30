@@ -26,9 +26,6 @@ export class Notes {
     if (title === "") {
       throw new Error("a note needs a title");
     }
-    if (title.length > 200) {
-      throw new Error("a title is at most 200 characters");
-    }
     const note = this.items.find((item) => item.id === id);
     if (note === undefined) {
       return false;
