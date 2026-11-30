@@ -1,0 +1,2 @@
+{"v":1,"at":"2026-11-30T16:02:31Z","ticket":"53","event":"requested","via":"add","channel":"session","grilled":false,"assumed":0}
+{"v":1,"at":"2026-11-30T16:02:31Z","ticket":"53","event":"accepted","by":"engine","via":"lint","tier":"AUTO","contract":"f28e95b62fee","done":"cf4abdbfb222","scope_paths":["pyproject.toml","src/**","tests/**","uv.lock"],"kinds":[]}
