@@ -14,3 +14,4 @@ web app.
 | go | go/** | the notes in Go: a store, an HTTP API and the command that serves it |
 | rust | rust/** | the notes in Rust: a library crate and a command-line crate |
 | typescript | typescript/** | the notes in TypeScript: the notes, the API route and the page, and the Node server |
+| web | web/** | an npm workspace: `packages/core`, the notes, and the packages that use it |
