@@ -5,12 +5,12 @@ path from the folder it runs in, and exit 1 with any.
 
 It runs clippy over the package of the folder it runs in, its tests included, and reads clippy's JSON messages
 whatever cargo's exit code is. Each lint of the set is passed as `--force-warn`, which neither a `#[allow]` or
-`#[expect]` in the source nor the project's `[lints]` table can lower, and `--cap-lints warn` keeps a crate's own
-`#![deny]` from turning a finding into a failed build. rustc's lints of the `unused` group that warn by default
-are on the same way, but for `dead_code`, which is a plain warning: the project's `[lints]` can't lower it, an
-attribute in the source can (clippy's `allow_attributes` reports an `#[allow]`, the profile's rule forbids an
-`#[expect]`). Dead code is what the compiler sees no use of: a private or `pub(crate)` item, and one only the
-tests use. A `pub` item is never dead to it, in a library or a binary.
+`#[expect]` in the source nor the project's `[lints]` table can lower, each lint of its `allow` as `-A`, and
+`--cap-lints warn` keeps a crate's own `#![deny]` from turning a finding into a failed build. rustc's lints of the
+`unused` group that warn by default are on the same way, but for `dead_code`, which is a plain warning: the
+project's `[lints]` can't lower it, an attribute in the source can (clippy's `allow_attributes` reports an
+`#[allow]`, the profile's rule forbids an `#[expect]`). Dead code is what the compiler sees no use of: a private
+or `pub(crate)` item, and one only the tests use. A `pub` item is never dead to it, in a library or a binary.
 Code that does not compile is no clean result: the errors are printed and the exit is 2, as for any failure of
 cargo itself.
 
@@ -73,7 +73,9 @@ def flags(fix):
         # dead_code is not forced: the test harness allows a binary's `main`, which a test build never calls, and
         # forced, all that `main` reaches would read as dead.
         forced = list(dict.fromkeys([*wanted, *sets["on"], *(n for n in unused if n != "dead_code")]))
-        named = [("--force-warn", n) for n in forced] + [("-W", "dead_code")]
+        # `allow` is passed too: three of its lints (type_complexity, too_many_arguments, doc_lazy_continuation)
+        # warn by default, and would warn here without it.
+        named = [("--force-warn", n) for n in forced] + [("-W", "dead_code")] + [("-A", n) for n in allow]
     named += [("-A", n) for n in sets["off"]]
     return [x for flag, name in named if name in lints or name in groups for x in (flag, name)]
 

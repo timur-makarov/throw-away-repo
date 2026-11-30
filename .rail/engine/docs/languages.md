@@ -12,7 +12,7 @@ entry declares, with the commands that check it.
 ## How Rail finds the projects
 
 It reads the tracked files and looks for each profile's manifests. A manifest inside `node_modules`, `vendor`,
-`target`, `.venv` or `dist` is vendored, installed or built code and counts for nothing.
+`target`, `.venv`, `dist` or `.yarn` is vendored, installed or built code and counts for nothing.
 
 | Profile | Manifests |
 |---|---|
@@ -205,6 +205,7 @@ dependencies on each other become `uses`. Rail reads the workspace's own files a
 |---|---|---|---|
 | uv | `[tool.uv.workspace]` `members` and `exclude` in a `pyproject.toml` | `setup` is `uv sync --locked --package {name}`; `verify` as above, in the member's folder; the audit reads the workspace's `uv.lock` | a dependency that `[tool.uv.sources]` marks `workspace = true`, in the member's file or the workspace root's |
 | pnpm | `packages` in `pnpm-workspace.yaml` | `setup` is `pnpm install --frozen-lockfile --ignore-scripts --filter {name}...`; `pnpm --filter {name} exec oxlint --deny-warnings`, `pnpm --filter {name} exec tsc --noEmit`, `pnpm --filter {name} test`; the audit reads the workspace's `pnpm-lock.yaml` | a dependency whose version starts with `workspace:` |
+| npm, Yarn, Bun | `workspaces` in a `package.json` (a list, or `packages` in a table; a glob that starts with `!` leaves folders out), where no `pnpm-workspace.yaml` is beside it | the manager's own lines, in the member's folder. npm's `setup` there is `npm ci --ignore-scripts --prefix "$(npm prefix)"`, which installs the whole workspace from its root: `npm ci` in a member's folder leaves out the root's tools, and `--workspace NAME` removes what another member's install put in the `node_modules` they share. Yarn's types part is `yarn run -T tsc --noEmit`, which finds the root's compiler | a dependency that names a member's package, with any version |
 | Cargo | `[workspace]` `members` and `exclude` in a `Cargo.toml` | `cargo fmt --check -p {name}`, `cargo clippy -p {name} --all-targets --locked -- -D warnings`, `cargo test --locked -p {name}`; the audit reads the workspace's `Cargo.lock` | a dependency with a `path` that is a member's folder |
 | Go | the `use` lines of `go.work` | the module's own, in its folder | a `require` of another module of the `go.work` |
 
@@ -213,7 +214,10 @@ root of a pnpm workspace always has a `package.json`, which mostly holds the too
 a member depends on its package with `workspace:`, and it then runs the commands of a project outside a
 workspace, in the root: `pnpm --filter` matches no package at the root and exits 0. A file
 of the workspace itself (its manifest, its lockfile, the workspace file at its root) reaches the workspace's
-members and no project outside it.
+members and no project outside it. A `pnpm-workspace.yaml` that names no member (kept for its catalogs or
+its settings) is no workspace, and the package at the root stays the project. The Yarn lines are for Yarn 2 and
+later: Yarn 1 shares the lockfile's name, skips `--immutable` and has no `yarn npm audit`, so in a Yarn 1
+project the setup never stops on a lockfile out of date and the audit part fails on every change to it.
 
 No command filters by what changed since the base: the set a change reaches does that work for every language.
 

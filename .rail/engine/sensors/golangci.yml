@@ -90,6 +90,14 @@ linters:
       excludes:
         - G104   # errcheck reports an unchecked error already
         - G304   # a file named by a variable is most of what a program opens
+        # The same file by taint analysis: a path from the command line or a request. filepath.Clean does not clear
+        # it, so every command that opens the file it is given is a finding.
+        - G703
+        # A command given an argument from the command line or a request, `ls -- dir` as much as `sh -c line`: G204
+        # reports every command given a variable already, on the same line.
+        - G702
+        # A log line with a request's path, `%q` or not: only strconv.Quote clears it.
+        - G706
         # A request to an address from the command line, the environment or a request: gosec 2.29 knows no check
         # that clears it, so every client given its server's address is a finding.
         - G704

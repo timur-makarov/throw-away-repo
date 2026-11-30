@@ -17,6 +17,12 @@ only closing brackets, which the tool puts in a block or not depending on what f
 a function's last `}` after it is not). Neither is an empty function, which has no statement to run, nor the body
 of a `main` package's `func main`, which no test can call.
 
+A line that only hands an error up is never reported: `return err`, with nothing but zero values and names
+before it, as the whole body of `if err != nil {` (or of `if ...; err != nil {`). It holds no logic of its own, and
+it is what Rust writes as `?` on the line of the call, which counts as run with the call. Many such checks guard a
+call that cannot fail with the values it is given, and the linter refuses a dropped error, so the check can be
+neither tested nor deleted. A return that wraps the error, logs, or cleans up first is code and is reported.
+
 A file of a package the profile names no block of (a Go older than 1.22 writes none for a package with no test
 file) has each code line of its functions reported. A file that the build leaves out on this machine (a build
 tag, `_windows.go`) is measured by nothing here and passed over.
@@ -224,6 +230,22 @@ def compiled():
     return found
 
 
+# A result that is no logic: a literal, a name, or an empty composite (Note{}, pkg.Type{}).
+PLAIN = r"(?:nil|true|false|-?\d+(?:\.\d+)?|\"\"|``|\w+(?:\.\w+)*(?:\{\})?)"
+HANDS_UP = re.compile(rf"return\s+(?:{PLAIN}\s*,\s*)*err")
+ERR_CHECK = re.compile(r"(?:\}\s*else\s+)?if\s+(?:.+;\s*)?err\s*!=\s*nil\s*\{")
+
+
+def handed_up(code):
+    """The lines that only hand an error up: a `return ..., err` that is the whole body of an `if err != nil {`."""
+    found = set()
+    for n in range(1, len(code) - 1):
+        if HANDS_UP.fullmatch(code[n].strip()) and ERR_CHECK.fullmatch(code[n - 1].strip()) \
+                and code[n + 1].strip().startswith("}"):
+            found.add(n + 1)
+    return found
+
+
 def hits(files, blocks):
     """{path: {line: hits}} for the changed files, each a code line of them that a block or a function holds."""
     found, build = {}, None
@@ -238,7 +260,7 @@ def hits(files, blocks):
             if any(os.path.dirname(other) == folder for other in blocks):
                 continue  # its package was measured, and this file holds no statement
             lines = {n: False for _, _, first, last in functions(code) for n in range(first, last + 1)}
-        skip = main_lines(code)
+        skip = main_lines(code) | handed_up(code)
         found[path] = {n: int(run) for n, run in lines.items()
                        if n <= len(code) and n not in skip and is_code(code[n - 1])}
     return found

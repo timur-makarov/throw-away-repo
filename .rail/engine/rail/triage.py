@@ -9,6 +9,7 @@ In the journal a `question` event holds the type, the patch and the fact; an `an
 evidence and whether the evidence passed its check. Every run is a `step` event named `triage`, with its cost.
 """
 
+import hashlib
 import json
 import os
 import tempfile
@@ -37,7 +38,9 @@ def question(id, raised, ask, answers, find, show, once=False, at="ship", model=
     tells one fact from another, and `said`, the fact in one line; `run` is the ship's receipt, whose events are not
     in the journal yet. `show(project, f, fact)`: the lines of the brief that show the fact, and nothing else of the
     change. `once`: the fact is a line the author wrote, not what the patch does, so an answer that lets it through
-    stands for the ticket's later patches too, until the contract is amended.
+    stands for the ticket's later patches too, until the contract is amended. A fact of any other type may hold
+    `same`, a digest of all that the question is asked about: an answer that lets it through then stands for a
+    later patch whose fact has the same digest, until the contract is amended.
 
     An answer may carry `after(project, f, q, answer, receipt)`: what the engine does once the answer stands, such as
     a record it writes; `answer` is the fields of the `answered` event, and what it adds to `receipt` (events, journal
@@ -212,8 +215,10 @@ def raise_at_ship(project, f, run, ref, patch_id):
                 return False
             if last and (not last["answer"] or then(last) == GO):
                 continue  # asked about this patch already: open, or let through
-            if kind["once"] and any(then(q) == GO and q["answer"]["at_index"] > amended for q in every):
-                continue  # the same line was let through on an earlier patch, under the contract as it stands
+            if any(then(q) == GO and q["answer"]["at_index"] > amended and
+                   (kind["once"] or fact.get("same") and (q.get("fact") or {}).get("same") == fact["same"])
+                   for q in every):
+                continue  # let through on an earlier patch, the same line or the same fact, under the contract as it stands
             number += 1
             run.events.append(event(t.id, "question", id=f"Q{number}", type=kind["id"], patch_id=patch_id,
                                     key=fact["key"], fact={k: v for k, v in fact.items() if k != "key"}))
@@ -222,7 +227,8 @@ def raise_at_ship(project, f, run, ref, patch_id):
 
 # --- the run ----------------------------------------------------------------------------------
 
-# Not tested with a model run: this prompt and the brief below are a first wording.
+# Read by real triage runs for old-test, new-test, fewer-tests and sensor-exempt (rail docs triage). Not tested with
+# a model run for the other types.
 PROMPT = """\
 You answer one closed question about a change you did not write. The engine raised the question from a fact it
 produced itself, such as a test that fails or a line the change added. The brief shows that fact and what you need
@@ -406,7 +412,12 @@ def _find_old_test(project, f, ref, patch_id, run):
     if not red:
         return []
     files = found["files"]
-    return [{"key": " ".join(files), "files": files, "base": found.get("base"), "commands": red,
+    # What the question is asked about: the change's edits of the base's tests, and the commands they turn red. A
+    # later patch that leaves both as they are (a mend of the code, a rebase that touches neither) asks nothing new.
+    edits = gitx.out(["diff", "--no-color", "--no-ext-diff", "-M", f"{project.base_ref}...{ref}", "--", *files],
+                     project.root)
+    same = hashlib.sha256("\n".join([*red, edits]).encode("utf-8", "replace")).hexdigest()[:16]
+    return [{"key": " ".join(files), "files": files, "base": found.get("base"), "commands": red, "same": same,
              "said": f"{', '.join(f'`{command}`' for command in red)} passed with the change's tests and failed with"
                      f" the base branch's version of {', '.join(files)}."}]
 
@@ -485,7 +496,6 @@ def _show_new_test(project, f, fact):
             *_contract(f)]
 
 
-# Not tested with a model run: the question, its answers and what the worker is told are a first wording.
 question(
     "new-test",
     "The change adds or edits a file under `[tests] paths` and touches other files, and every `Check:` line and"
@@ -553,7 +563,6 @@ def _show_fewer_tests(project, f, fact):
 
 STATUS_SAID = {"M": "edited", "A": "new in this change", "D": "deleted", "R": "renamed"}
 
-# Not tested with a model run: the question, its answers and what the worker is told are a first wording.
 question(
     "fewer-tests",
     "A `verify` passed and its test runner ran fewer tests than the same command runs on the base branch's code on"
@@ -630,11 +639,14 @@ question(
     " adds.",
     "A sensor reported the line, and the author's comment says the sensor is wrong about it. Does the comment's"
     " reason hold?",
-    {"holds": {"means": "the sensor misreads the line, or the contract requires the line as it is.", "then": GO,
+    {"holds": {"means": "the sensor misreads the line, the contract requires the line as it is, or what the sensor"
+                        " asks for cannot be done to this line and the code cannot do without it (a guard that no test"
+                        " can reach).", "then": GO,
                "evidence": "where the contract requires the line, the Done Contract line or the sentence of ## Why"
-                           " that requires it, word for word; none where the sensor misreads the line.",
+                           " that requires it, word for word; none otherwise.",
                "check": quoted_in_ticket, "optional": True},
-     "does-not-hold": {"means": "the sensor is right about the line, and the contract does not require it.",
+     "does-not-hold": {"means": "the sensor is right about the line, what it asks for can be done, and the contract"
+                                " does not require the line.",
                        "then": STOP,
                        "told": "Take the comment out and mend the line so that the sensor passes."}},
     _find_sensor_exempt, _show_sensor_exempt, once=True)

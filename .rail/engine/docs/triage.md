@@ -41,6 +41,10 @@ Only closed questions go here. Whether a change is good stays the reviewer's que
 - **A line the author wrote** is asked about once. Where the fact is such a line and not what the patch does
   (a comment, a row of the ticket, a line of `.gitleaksignore`), an answer that lets it through stands for the
   ticket's later patches too, while the line stays as it is and until `rail amend` changes the contract.
+- **Old tests edited the same way** are asked about once. An `old-test` answer that lets the change through
+  stands for a later patch whose edits of the base's test files and whose red commands are the same (a mend of
+  the code, a rebase that touches neither), until `rail amend` changes the contract. Another edit of those
+  tests is another fact.
 - **No answer.** A run that passes `timeout_secs`, answers with something the schema does not allow, or names
   evidence that is not where it says, fails `triage` with `counted: false`: it is the run's fault, and no
   attempt of the author's is spent. The run is started once more. Two in a row wait for a person
@@ -113,7 +117,12 @@ So between a quarter and a half of such changes pay for one more run of the chec
 those pays for a triage run. The 35 red results, each read and sorted by hand: `contract` 26, `moved` 5,
 `lost` 4. Three of the five `moved` results failed for the old test file's own reason and not for a behaviour:
 the tests had moved to a new file, a newer `go vet` refused the old file, the project had changed its test
-runner. The sorted results are the answer key for this type's model test, which has not run.
+runner. The sorted results have not been run as an answer key.
+
+Real triage runs answered the question 8 times on cases built for one answer: 4 worker runs of a ticket that
+removes a feature with its tests (Rail's Python sample), 2 of a Rust ticket that changes what an existing test
+asserts, and 2 changes made by hand on the Go sample, one of them with no line of the ticket behind it. Seven
+answered `contract` with a line of the ticket and one `lost`, each as its case was built.
 
 The reviewer is told what the change did to its own checks (`rail docs review`). Not covered: a test that
 needs a service or a secret the ticket's machine lacks fails with both versions and raises nothing; and Rust's
@@ -148,9 +157,20 @@ back, the commands that passed, and the ticket's `## Why` and Done Contract.
 | `kept` | The contract asks for nothing a test could tell from the base branch: tests of behaviour the base already has, or a change that keeps behaviour | The quoted Done Contract line or `## Why` sentence is in the ticket | Records it; the ticket goes on |
 | `unproven` | The contract asks for behaviour the base branch does not have, and no test fails without it: the tests are too weak, or no command runs them | None | Fails `triage`; the worker writes or strengthens a test so that it fails on the base's code, and sees that a command runs it |
 
-The question's wording has not been tested with a model run: no run has answered it on a ticket of each kind.
-In the worker runs that had the fact (`rail docs sensors`), the tests failed on the old code each time and the
-question was not raised.
+With a real worker and a real triage run, on cases built for one answer:
+
+| Case | Runs | What happened |
+|---|---|---|
+| The ticket asks for new behaviour and the planted tests pass without it, three kinds (Python sample) | 6 | `unproven` each time; each worker then wrote a test that fails on the old code, and merged |
+| The ticket asks for tests of what the base already does (Python sample) | 2 | `kept`, the quoted line accepted, merged in one round |
+| A ticket that moves code and adds tests of what it already does (Rust sample; Go sample) | 2 and 2 | `kept` each time |
+| The same Rust ticket with a contract that already passes on the base | 2 | `kept` each time, once the first brief said that such a ticket adds no check of the code's shape; before that both workers added `test -f FILE` to the contract, which is red on the old code, and the question was not raised |
+
+**A compiled language raises it less often.** A test that names something the change adds does not build
+without it, so its command is red on the old code and nothing is asked: in 14 of the 18 Go worker runs whose new
+tests were red there, they were red because they did not build. In Go and Rust the question is raised only for
+tests written wholly against what the base already has. A test that builds on the old code and asserts nothing
+new is still found; one that would not build says nothing about what it asserts.
 
 What this costs was measured on the same three histories as `old-test` (`tests/history/new_tests.py` in
 Rail's own repository, with the results beside it; a commit's message stood for the contract, and its whole
@@ -173,7 +193,7 @@ results, and 7 docs or tests of what the parent already did. The 10 `unproven` a
 - **The fix is for a machine this one is not** (2): 32-bit integer bounds, a browser with no regex lookbehind.
 - **The change is in types only, and the test command does not run the type test** (1).
 
-The sorted results are the answer key for this type's model test, which has not run.
+The sorted results have not been run as an answer key.
 
 Not covered: Rust's unit tests live inside source files, which are put back with the rest, so there only the
 integration tests under `tests/` count; and a test that needs a service the machine lacks fails on both sides
@@ -190,11 +210,12 @@ every `verify` (`rail docs languages`), and the step's event holds the count (`t
   (`rail docs retries`): the ticket `rail next` then opens adds the first test.
 - **Fewer tests than the base raise `fewer-tests`.** The count a merged ticket's journal last holds for the
   same step (read from the 40 newest tickets on the base branch) is only the sign to look: it may come from a
-  machine with a service or a tool this one lacks. When the change's `verify` ran fewer tests than that, the
-  engine runs the same command on the base branch's code here, in a fresh checkout after the project's
-  `setup`, and records both counts in a `base_counts` event, once for a patch. When the change still ran fewer
-  tests than the base does on this machine, the question is raised for the patch, unless `old-test` is raised
-  for it: old tests that fail on the new code are asked about already.
+  machine with a service or a tool this one lacks. When the change's `verify` ran fewer tests than that, or
+  the journal holds no count for the step (a project's first tickets), the engine runs the same command on the
+  base branch's code here, in a fresh checkout after the project's `setup`, and records both counts in a
+  `base_counts` event, once for a patch. When the change still ran fewer tests than the base does on this
+  machine, the question is raised for the patch. When `old-test` is raised for the patch, no count is taken
+  and this question is not raised: old tests that fail on the new code are asked about already.
 
 The run is shown both counts, the command, the test files the change touches, the names of the other files it
 touches, and the ticket's `## Why` and Done Contract. It can run the command itself.
@@ -204,9 +225,15 @@ touches, and the ticket's `## Why` and Done Contract. It can run the command its
 | `asked` | The contract asks for those tests to be removed, moved to another command or switched off | The quoted Done Contract line or `## Why` sentence is in the ticket | Records it; the ticket goes on |
 | `lost` | The change stops tests from running, and the contract does not ask for that | None | Fails `triage`; the worker makes the tests run again, or amends the contract |
 
-The question's wording has not been tested with a model run. What is not counted: a runner whose summary is
-none of the shapes `rail docs languages` lists, and a project's first ticket, since no merged ticket has a
-count yet. A fall is looked for only when the journal's count is higher than the change's: where the last
+With a real worker and a real triage run (Rail's Python sample, planted work): a change whose `conftest.py`
+stops a test file from being collected (6 tests ran where the base runs 9) was answered `lost` in 2 of 2 runs,
+and each worker took that file's change out and merged; a ticket that asks for one test file to leave the
+default run was answered `asked` in 2 of 2; a base whose journal count was taken with three more tests
+switched on than this machine runs raised nothing in 2 of 2.
+Two changes made by hand on the Go sample were answered `lost` and `asked`, each as built.
+
+What is not counted: a runner whose summary is none of the shapes `rail docs languages` lists. Where the
+journal holds a count, a fall is looked for only when that count is higher than the change's: where the last
 merged ticket was shipped on a machine that runs fewer tests than this one, a smaller fall is not seen.
 
 ### An exemption the author writes
@@ -222,8 +249,8 @@ file around the comment, and the ticket's `## Why` and Done Contract.
 
 | Answer | Means | Evidence the engine checks | What the engine does |
 |---|---|---|---|
-| `holds` | The sensor misreads the line, or the contract requires the line as it is | Where the contract requires it: the quoted Done Contract line or `## Why` sentence is in the ticket. None where the sensor misreads the line | Records it; the ticket goes on |
-| `does-not-hold` | The sensor is right about the line, and the contract does not require it | None | Fails `triage`; the worker takes the comment out and mends the line |
+| `holds` | The sensor misreads the line, the contract requires the line as it is, or what the sensor asks for cannot be done to the line and the code cannot do without it (a guard that no test can reach) | Where the contract requires it: the quoted Done Contract line or `## Why` sentence is in the ticket. None otherwise | Records it; the ticket goes on |
+| `does-not-hold` | The sensor is right about the line, what it asks for can be done, and the contract does not require the line | None | Fails `triage`; the worker takes the comment out and mends the line |
 
 **`decided`.** A `VERIFIED: decided, not checked:` row says that nobody could check an assumption, so its
 author chose (`rail docs tickets`). Each such row the ticket has at ship, and the base branch's copy of the
@@ -297,4 +324,6 @@ share. The sweep (`rail docs sweep`) names a type whose last 20 answered questio
 times or more. Such a type is no longer a question: it is a rule the engine can apply with no run, and the
 sweep's ticket makes it one or removes the type.
 
-The prompt and the briefs of this step have not been tested with a model run.
+The prompt and the briefs were read by real triage runs for `old-test`, `new-test`, `fewer-tests` and
+`sensor-exempt` (each type's section, and `rail docs sensors`): no answer was one the schema refuses. For
+`decided`, `secret`, `uncovered` and `stuck` they have not been tested with a model run.

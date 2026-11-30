@@ -188,7 +188,8 @@ LOCKS = {"npm": ("pnpm-lock.yaml", "package-lock.json", "yarn.lock", "bun.lock")
 
 def locked(project, ref, system, manifest, name):
     """The version of `name` that the nearest lockfile at or above the manifest holds on the branch and did not hold
-    on the base, when it is one version; else None."""
+    on the base, when it is one version. A package the base's lock already held for another package's sake, and the
+    change now declares, has no version that is new: the one version the lock holds is it. Else None."""
     folder = posixpath.dirname(manifest)
     while True:
         for lock in LOCKS.get(system, ()):
@@ -199,7 +200,8 @@ def locked(project, ref, system, manifest, name):
                 continue
             read = (lambda text, lock=lock: _npm_lock(lock, text, name)) if system == "npm" else \
                 (lambda text: _toml_lock(system, text, name))
-            new = read(now) - read(texts.get(f"{project.base_ref}:{path}") or "")
+            held = read(now)
+            new = held - read(texts.get(f"{project.base_ref}:{path}") or "") or held
             return next(iter(new)) if len(new) == 1 else None
         if not folder:
             return None
@@ -320,7 +322,7 @@ def step(project, run, patch_id, new):
     """Record the step `dependencies` for the dependencies the change adds. False when one fails it."""
     settings = project.config["dependencies"]
     registry = settings["record"]
-    looked, wrong = [], []
+    looked, wrong, others = [], [], []
     try:
         for dep in new:
             found = lookup(registry, dep)
@@ -328,13 +330,15 @@ def step(project, run, patch_id, new):
             problem = judge(found, settings["cooldown_days"])
             if problem:
                 wrong.append(problem)
+            elif found["exists"]:
+                others.append(looked[-1])
     except Unreachable as e:
         return run.record("dependencies", False, patch_id, "the record could not be reached", status="could_not_run",
                           output=f"The change adds {len(new)} dependency(ies) ({', '.join(d['name'] for d in new)}), and"
                                  f" the record that says whether each exists could not be read: {e}. Nothing was"
                                  " checked. `[dependencies] lookup = false` switches the lookup off for a machine"
                                  " that cannot reach it.")
-    listed = "\n".join(f"- {said(x)}" for x in looked if x["exists"])
+    listed = "\n".join(f"- {said(x)}" for x in others)  # those the record lets through: a refused one is above
     return run.record("dependencies", not wrong, patch_id,
                       f"{len(wrong)} of {len(new)} refused" if wrong else f"{len(new)} new: " + ", ".join(
                           x["name"] + (f" {x['version']}" if x.get("version") else "") for x in looked),

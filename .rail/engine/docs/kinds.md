@@ -59,7 +59,9 @@ tier (`rail docs loop`).
 
 A model sometimes names a package that does not exist, and a name that does not exist can be registered by
 someone who waited for it. So when a change adds a dependency to a manifest, the step `dependencies` looks it
-up before `verify`, which may install it. It runs at ship and in CI, and only for such a change.
+up before `verify`, which may install it. It runs at ship and in CI, and only for such a change. On a CI
+runner it runs before setup, which is what installs a dependency there, and for a pull request with no
+ticket too.
 
 - **What counts as added.** A name that the base branch's version of the manifest does not have, in
   `package.json` (npm), `pyproject.toml` and requirements files (PyPI), `go.mod` (Go) or `Cargo.toml`

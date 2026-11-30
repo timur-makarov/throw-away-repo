@@ -10,14 +10,16 @@ at one file at a time, and only a finding on a line the change adds counts, so t
 read for nothing. Semgrep is told to send no usage data, to look for no newer version, and to take no notice of a
 `nosemgrep` comment. It prints `path:line: rule: message` and exits 1 when there is a finding.
 
-Of the fetched rules only those of a `security` folder are read, and none of an `audit` folder below it: an audit
-rule marks a place to look at, and the rules of correctness, best practice, maintainability and portability are
-taste a linter of the profile already holds or a project may not share. Over 1,330 past commits of eight projects
-the whole set failed 71, and these rules 8 (rail docs sensors). A project's own folder of rules is read whole.
+Of the fetched rules only those of a `security` folder are read, and none of an `audit` folder below it or whose
+own metadata says `subcategory: audit`: an audit rule marks a place to look at, not a fault, and the rules of
+correctness, best practice, maintainability and portability are taste a linter of the profile already holds or a
+project may not share. Over 1,330 past commits of eight projects the whole set failed 71, and these rules 1 (rail
+docs sensors). A project's own folder of rules is read whole.
 """
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -52,6 +54,17 @@ def rules():
     return (folder if os.path.isfile(os.path.join(folder, ".rail-fetched")) else None), False
 
 
+# `subcategory: audit` in a rule's metadata, as a word, in a list in brackets, or as an item of a block list.
+AUDIT = re.compile(r"""(?m)^[ \t]*subcategory:[ \t]*(?:["']?audit\b|\[[^\]\n]*\baudit\b"""
+                   r"""|\n(?:[ \t]*-.*\n)*?[ \t]*-[ \t]*["']?audit\b)""")
+
+
+def audit(path):
+    """Whether a rule's own metadata calls it an audit rule, wherever its file stands."""
+    with open(path, encoding="utf-8") as f:
+        return AUDIT.search(f.read()) is not None
+
+
 def chosen(root, name, into):
     """Copy the rule files of one folder of the fetched rules that are read (see the top of this file) into the
     folder `into`, under the paths they have, and return how many. Semgrep takes a folder of rules three times as
@@ -64,7 +77,8 @@ def chosen(root, name, into):
         for file in sorted(files):
             stem, end = os.path.splitext(file)
             # NAME.test.yaml is a rule's test, and no rule
-            if end in (".yaml", ".yml") and not stem.endswith(".test") and ".".join([*parts, stem]) not in LEFT_OUT:
+            if end in (".yaml", ".yml") and not stem.endswith(".test") and ".".join([*parts, stem]) not in LEFT_OUT \
+                    and not audit(os.path.join(folder, file)):
                 os.makedirs(os.path.join(into, *parts), exist_ok=True)
                 shutil.copyfile(os.path.join(folder, file), os.path.join(into, *parts, file))
                 count += 1

@@ -56,11 +56,14 @@ fix = "Change the code as the lint's message says: return an error with `?` or h
 # Semgrep, with Semgrep's own rules for Rust, on the files a change touches (rail docs sensors). The rules are
 # fetched at the commit Rail's list names and are in no repository; `sensors_off = ["*-semgrep"]` switches the
 # sensor off in every language.
+# Test files are left out, as Semgrep's own list of what to skip leaves them out: a rule on how a temporary file is
+# made, or on a password written in the code, says nothing of a test.
 # Not tested with a model run: the fix line.
 [[sensors]]
 id = "rust-semgrep"
 command = 'python3 "$RAIL_ENGINE/sensors/semgrep_scan.py" rust'
 tools = ["semgrep", "semgrep-rules"]
+tests = false
 fix = "Do what the rule's message asks."
 
 # The lines a change adds to a package's code that its tests did not run (rail docs sensors), so that what a change
@@ -75,4 +78,4 @@ id = "rust-untested"
 command = 'python3 "$RAIL_ENGINE/sensors/untested_rust.py"'
 tools = ["llvm-tools"]
 tests = false
-fix = "Write a test that runs the line, or delete the line if nothing can reach it."
+fix = "Write a test that runs the line. Delete a line nothing can reach; where it has to stay (a guard the compiler or the linter asks for), keep it and say in a SENSOR comment why nothing reaches it."

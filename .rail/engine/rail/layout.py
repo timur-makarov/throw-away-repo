@@ -202,29 +202,53 @@ def _yaml_list(text, key):
     return items
 
 
-def _pnpm(tree, folders, files):
-    found = []
+def _package_globs(data):
+    """The member globs of a package.json's `workspaces` field (npm, Yarn, Bun): a list, or {"packages": [...]}."""
+    globs = data.get("workspaces")
+    if isinstance(globs, dict):
+        globs = globs.get("packages")
+    return [g for g in globs if isinstance(g, str)] if isinstance(globs, list) else None
+
+
+def _node(tree, folders, files):
+    """The workspaces of JavaScript's package managers: a pnpm-workspace.yaml's `packages`, and the `workspaces` of
+    a package.json with no pnpm-workspace.yaml beside it (pnpm reads only its own file). A member uses another whose
+    package it names among its dependencies: with `workspace:` in a pnpm workspace, which links nothing else, and
+    with any version in the others, where npm and Bun link a member by its name whatever the range says."""
+    roots = {}
     for path in files:
-        if posixpath.basename(path) != "pnpm-workspace.yaml":
-            continue
-        root = posixpath.dirname(path)
-        globs = _yaml_list(tree.text(path), "packages")
+        if posixpath.basename(path) == "pnpm-workspace.yaml":
+            roots[posixpath.dirname(path)] = (_yaml_list(tree.text(path), "packages"), True)
+    for folder in sorted(folders):
+        globs = _package_globs(tree.json(_join(folder, "package.json")))
+        if globs is not None and folder not in roots:
+            roots[folder] = (globs, False)
+    found = []
+    for root, (globs, strict) in sorted(roots.items()):
+        globs = [g.strip().rstrip("/") for g in globs if g.strip()]
+        globs = [("!" if g.startswith("!") else "") + re.sub(r"^(\./)+", "", g.lstrip("!")) for g in globs]
         members = {}
         for folder in _members(root, folders, [g for g in globs if not g.startswith("!")],
                                [g[1:] for g in globs if g.startswith("!")]):
             members[folder] = tree.json(_join(folder, "package.json")).get("name") or posixpath.basename(folder)
+        # A file that names no member, such as a pnpm-workspace.yaml kept for its catalogs or settings, makes no
+        # workspace: the root's package is the one project there.
+        if not members:
+            continue
+
         def wanted(folder):
             data, named = tree.json(_join(folder, "package.json")), set()
             for key in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
                 group = data.get(key)
                 named |= {name for name, spec in (group.items() if isinstance(group, dict) else [])
-                          if isinstance(spec, str) and spec.startswith("workspace:")}
+                          if isinstance(spec, str) and (spec.startswith("workspace:") or not strict)}
             return named
 
         # The root's package.json is the workspace's own file: it holds the tools, not a package of the product.
-        # It is one when a member depends on it: then the root is a member too.
+        # It is one when a member depends on it, or when the globs name the root itself ("."): then the root is a
+        # member too.
         own = tree.json(_join(root, "package.json")).get("name")
-        if own and any(own in wanted(folder) for folder in members):
+        if own and ("." in globs or any(own in wanted(folder) for folder in members)):
             members[root] = own
         names = {name: folder for folder, name in members.items()}
         uses = {folder: sorted({names[n] for n in wanted(folder) if n in names and names[n] != folder})
@@ -368,7 +392,7 @@ class Layout:
         tree.load([p for p in self.files if posixpath.basename(p) in (
             "pyproject.toml", "Cargo.toml", "package.json", "go.mod", "go.work", "pnpm-workspace.yaml")
             and not match_any(other, p)] + [p for p in self.files if COVERAGE.match(p)])
-        self.workspaces = (_uv(tree, marks.get("python") or set()) + _pnpm(tree, marks.get("typescript") or set(), self.files)
+        self.workspaces = (_uv(tree, marks.get("python") or set()) + _node(tree, marks.get("typescript") or set(), self.files)
                            + _cargo(tree, marks.get("rust") or set()) + _go_work(tree, marks.get("go") or set(), self.files))
         found = []
         for name, profile in languages().items():
@@ -433,10 +457,7 @@ class Layout:
     def owners(self, path):
         """The projects a file is inside: those whose paths match it. Of the projects that hold their folder, such as
         a repository's root and a service below it, the file is inside the deepest one only."""
-        hit = [p for p in self.projects if match_any(p["paths"], path)]
-        whole = [p for p in hit if p["folder"] is not None and p["paths"] == [_join(p["folder"], "**")]]
-        deepest = max((len(p["folder"]) for p in whole), default=0)
-        return [p for p in hit if p not in whole or len(p["folder"]) == deepest]
+        return owners_among(self.projects, path)
 
     def workspace_of(self, path):
         """The workspace whose own file this is: a manifest, a lockfile or the workspace's file at its root. A change
@@ -608,6 +629,14 @@ def _scoped(paths, glob):
     """A profile's glob, for each of a project's paths that names a whole folder: web/** and **/*.test.* give
     web/**/*.test.*."""
     return [(path[:-2] + glob) for path in paths if path == "**" or path.endswith("/**")]
+
+
+def owners_among(projects, path):
+    """Layout.owners over any list of projects, such as those of several trees taken together."""
+    hit = [p for p in projects if match_any(p["paths"], path)]
+    whole = [p for p in hit if p["folder"] is not None and p["paths"] == [_join(p["folder"], "**")]]
+    deepest = max((len(p["folder"]) for p in whole), default=0)
+    return [p for p in hit if p not in whole or len(p["folder"]) == deepest]
 
 
 def extras(layouts):

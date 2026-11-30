@@ -10,8 +10,21 @@ tools must be those of the toolchain that built the tests, as the format of the 
 Only the package's own crates are instrumented, through a wrapper of rustc that adds the flag when cargo says the
 crate is the package's (CARGO_PRIMARY_PACKAGE): its dependencies are built as plain code, and RUSTFLAGS and the
 project's own flags are left as they are. Cargo does not rebuild a crate for a new wrapper, so the instrumented build
-must go into a target folder of its own, `rail-untested` in the package's target folder, or `verify` would run
-instrumented tests: `verify`'s build is never thrown away, and the second build is kept for the next run.
+must go into a target folder of its own, or `verify` would run instrumented tests: `verify`'s build is never thrown
+away, and the second build is kept for the next run.
+
+That folder is one for all the worktrees of a clone, in the git common dir (rail/cache/rust-untested, and in it a
+folder by the workspace's place in the repository), so the dependencies are built once for a repository and not
+once for a ticket. Outside a git repository it is `rail-untested` in the package's target folder. Two things
+make one folder for several checkouts safe:
+- Cargo names what it builds of a workspace's own crates the same in every checkout, and decides that a crate
+  needs no rebuild from the times of its files alone. A checkout whose files are older than the last build of
+  another checkout would be measured on that other checkout's code. So the folder notes which checkout built in
+  it last, and when another one comes, everything cargo built from a path (the workspace's crates and the path
+  dependencies) is cleaned first. The dependencies from a registry or from git stay.
+- A test of a binary runs the copy cargo leaves in the folder under the binary's name, which another checkout's
+  build replaces. So the build, the tests and the reading of the counts all happen under one file lock, and a
+  second run of the sensor for the same repository waits for the first.
 
 The tests are those `verify` runs for a package, `cargo test --locked -p NAME`, and must pass. Doc tests run and
 count for nothing: rustdoc builds each one apart and keeps no binary on stable Rust, so llvm-cov cannot read what
@@ -26,11 +39,14 @@ What the counts get wrong, handled here:
   reported, as for a file under tests/. A test that panics on purpose never runs the lines after the panic, and
   a helper of the tests that none calls is counted as code no test ran. A file of a module declared as tests
   (`#[cfg(test)] mod tests;`), or in its folder, is a test file.
+- A line that holds only closing brackets, or only an attribute, is no code. rustc counts the `}` after a `return`
+  as code that never ran, and puts what a derive macro writes on the attribute's line.
 - A line counts as run when any part of it ran. A match arm on one line counts as run when its pattern was tried,
   as it is whenever a later arm is reached: only a body on lines of its own is told apart.
 - An lcov report that names none of the package's files says nothing: the sensor could not run.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -64,6 +80,54 @@ def failed(message, code=2):
 
 def run(command, **kw):
     return subprocess.run(command, capture_output=True, text=True, errors="replace", check=False, **kw)
+
+
+def shared(root, fallback):
+    """The folder of the instrumented build of the workspace at `root`: in the clone's git common dir, by the
+    workspace's place in the repository, or `fallback` outside a git repository."""
+    common = run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=root)
+    top = run(["git", "rev-parse", "--show-toplevel"], cwd=root)
+    if common.returncode != 0 or top.returncode != 0 or not common.stdout.strip():
+        return fallback
+    place = os.path.relpath(os.path.realpath(root), os.path.realpath(top.stdout.strip()))
+    name = "@" + ("" if place == "." else place.replace(os.sep, "@"))
+    return os.path.join(common.stdout.strip(), "rail", "cache", "rust-untested", name)
+
+
+@contextlib.contextmanager
+def alone(target):
+    """Holds the folder's lock: a file lock, so it goes when the process ends, however it ends."""
+    import fcntl
+
+    with open(os.path.join(target, "rail.lock"), "w", encoding="utf-8") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
+def taken_over(target, root, env):
+    """Makes the folder this checkout's, under the lock: cleans what cargo built there from a path when another
+    checkout built last, and notes this one. Returns an error text, or None."""
+    note = os.path.join(target, "rail-checkout")
+    try:
+        with open(note, encoding="utf-8") as f:
+            last = f.read().strip()
+    except OSError:
+        last = ""
+    here = os.path.realpath(root)
+    if last == here:
+        return None
+    if last:
+        meta = run(["cargo", "metadata", "--locked", "--format-version", "1"], cwd=root)
+        try:
+            names = sorted({p["name"] for p in json.loads(meta.stdout)["packages"] if not p.get("source")})
+        except (ValueError, KeyError):
+            return f"cargo metadata failed: {meta.stderr[-2000:]}"
+        cleaned = run(["cargo", "clean", "--locked", *[x for n in names for x in ("-p", n)]], cwd=root, env=env)
+        if cleaned.returncode != 0:
+            return f"cargo clean failed in {target}:\n{cleaned.stderr[-2000:]}"
+    with open(note, "w", encoding="utf-8") as f:  # before the build: a build that is cut short is this checkout's
+        f.write(here + "\n")
+    return None
 
 
 def candidates(files):
@@ -171,6 +235,18 @@ def test_lines(text):
             for n in range(code.count("\n", 0, start) + 1, code.count("\n", 0, end) + 2)}
 
 
+def not_code(text):
+    """The numbers of the lines that hold only closing brackets, or only an attribute. rustc counts the `}` after a
+    `return` as code that never ran, and puts what a derive macro writes on the attribute's line; no test can be
+    written for either, and every line of code of a block that did not run is reported on its own."""
+    found = set()
+    for n, line in enumerate(strip_code(text).splitlines(), 1):
+        line = line.strip()
+        if line and (not line.strip("})];,") or re.fullmatch(r"#!?\[.*\]", line)):
+            found.add(n)
+    return found
+
+
 def test_files(path, text, roots):
     """The paths of the files and folders of the modules that `path` declares as tests (`#[cfg(test)] mod tests;`),
     relative to the same folder as `path`. `roots` are the crates' root files, whose modules sit beside them."""
@@ -218,7 +294,6 @@ def main():
     tools = llvm_tools()
     if not tools:
         return failed("the llvm-tools component of this toolchain is missing: rustup component add llvm-tools", 127)
-    profdata, llvm_cov = tools
 
     here = os.path.realpath(".")
     meta = run(["cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"])
@@ -231,8 +306,15 @@ def main():
     if package is None:
         return failed("no Cargo package in this folder")
     root = meta["workspace_root"]
-    target = os.path.join(meta["target_directory"], "rail-untested")
+    target = shared(root, os.path.join(meta["target_directory"], "rail-untested"))
     os.makedirs(target, exist_ok=True)
+    with alone(target):
+        return measured(files, package, root, target, here, tools)
+
+
+def measured(files, package, root, target, here, tools):
+    """The sensor's work in the folder of the instrumented build, which the caller holds alone."""
+    profdata, llvm_cov = tools
     wrapper, text = os.path.join(target, "rustc-wrapper.py"), WRAPPER.format(python=sys.executable)
     try:
         with open(wrapper, encoding="utf-8") as f:
@@ -249,6 +331,9 @@ def main():
         env = dict(os.environ, RUSTC_WRAPPER=wrapper, CARGO_TARGET_DIR=target,
                    LLVM_PROFILE_FILE=os.path.join(counts, "%p-%m.profraw"))
         env.pop("RUSTC_WORKSPACE_WRAPPER", None)
+        wrong = taken_over(target, root, env)
+        if wrong:
+            return failed(wrong)
         spec = ["--locked", "-p", f"{package['name']}@{package['version']}"]
         built = run(["cargo", "test", "--no-run", "--message-format=json-render-diagnostics", *spec], env=env)
         if built.returncode != 0:
@@ -303,8 +388,9 @@ def main():
         if path in mine:
             hits.setdefault(path, {})  # taken in, and no line of code in it
             with open(path, encoding="utf-8", errors="replace") as f:
-                for n in test_lines(f.read()):
-                    hits[path].pop(n, None)
+                text = f.read()
+            for n in test_lines(text) | not_code(text):
+                hits[path].pop(n, None)
     return untested.report(hits, files, unmeasured=[p for p in files if p not in mine])
 
 

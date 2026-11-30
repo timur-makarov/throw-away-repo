@@ -18,9 +18,7 @@ runs-with-secrets = [".github/workflows/**", ".claude/**"]
 # data-shape = ["db/schema/**"]
 
 [commands]
-setup = "uv sync --locked --package notes"   # reader: claim (after each worktree is made) and CI, after each project's own.
-                                          # The root Python project's environment, for every ticket: its sensors also
-                                          # run for a change in go/, rust/ or typescript/, and python-undeclared needs it
+setup = ""                                # reader: claim (after each worktree is made) and CI, after each project's own
 verify = 'gitleaks git --no-banner --redact -v --log-opts="$RAIL_BASE..HEAD"'                               # reader: ship and CI, after each project's own. What belongs to the whole
                                           # repository, such as a secret scan over the branch's commits. The projects are
                                           # worked out from the tracked manifests, each with its language's setup and
@@ -180,7 +178,10 @@ setup = ".claude/skills/rail-verify/SKILL.md"
 
 [[rules]]                                 # reader: ship and CI; structure rules on added lines (rail docs rules)
 id = "no-new-suppressions"
-forbid = ["eslint-disable", "@ts-ignore", "# noqa", ".skip("]
+# A test skipped: Jest's, Vitest's, Mocha's and node:test's forms, and pytest's and unittest's (`test.skip(` is in
+# `pytest.skip(` and `unittest.skip(`). Not `.skip(` alone, which an iterator or a query builder has too.
+forbid = ["eslint-disable", "@ts-ignore", "# noqa", "it.skip(", "test.skip(", "describe.skip(", "suite.skip(",
+          "concurrent.skip(", "mark.skip("]
 allow = []
 fix = "Fix the cause instead of silencing the check."
 
