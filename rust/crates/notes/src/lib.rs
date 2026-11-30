@@ -30,6 +30,13 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// How many notes are done and how many are open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Count {
+    pub done: usize,
+    pub open: usize,
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Notes {
     items: Vec<Note>,
@@ -71,6 +78,33 @@ impl Notes {
                 Ok(())
             }
             None => Err(Error::NoSuchNote(number)),
+        }
+    }
+
+    /// The number of the first note not done yet, if there is one.
+    pub fn first_open(&self) -> Option<usize> {
+        for (at, note) in self.items.iter().enumerate() {
+            if !note.done {
+                return Some(at + 1);
+            }
+        }
+        None
+    }
+
+    /// The title of note `number`, or why there is none.
+    pub fn title(&self, number: usize) -> Result<&str, Error> {
+        if let Some(note) = number.checked_sub(1).and_then(|at| self.items.get(at)) {
+            return Ok(&note.title);
+        }
+        Err(Error::NoSuchNote(number))
+    }
+
+    /// How many notes are done and how many are open.
+    pub fn count(&self) -> Count {
+        let done = self.items.iter().filter(|note| note.done).count();
+        Count {
+            done,
+            open: self.items.len() - done,
         }
     }
 
