@@ -8,9 +8,6 @@ export class Notes {
     if (title === "") {
       throw new Error("a note needs a title");
     }
-    if (title.length > 200) {
-      throw new Error("a title is at most 200 characters");
-    }
     const note: Note = { id: this.items.length + 1, title, done: false };
     this.items.push(note);
     return note;
