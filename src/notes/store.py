@@ -23,6 +23,8 @@ class Store:
         title = title.strip()
         if not title:
             raise ValueError("a note needs a title")
+        if len(title) > 200:
+            raise ValueError("a title is at most 200 characters")
         with self.db:
             row = self.db.execute("INSERT INTO notes (title, done) VALUES (?, 0)", (title,))
         if row.lastrowid is None:
