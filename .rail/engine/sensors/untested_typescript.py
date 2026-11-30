@@ -3,10 +3,24 @@
 touches that the project's tests did not run. The tests run once, through the project's own `test` script and the
 manager the profile's `tests` part uses, with coverage on:
 
-- vitest (the script's last command): its own coverage, `--coverage.enabled` with the lcov reporter. It needs the
-  provider among the project's dependencies (@vitest/coverage-v8 or @vitest/coverage-istanbul); with none the
-  sensor could not run.
+- vitest (`vitest`, or Vite+'s `vp test`): its own coverage, `--coverage.enabled` with the lcov reporter. Where the
+  project holds no coverage provider (@vitest/coverage-v8 or @vitest/coverage-istanbul), the sensor supplies
+  @vitest/coverage-v8 at exactly the version of the project's vitest, as python-untested lays coverage.py over a
+  project: fetched from npm's registry once per version into Rail's tools folder (RAIL_TOOLS_DIR, else ~/.local,
+  under share/rail/vitest-coverage-v8), and for the run a copy of the provider beside a link to the project's own
+  vitest, in a temporary folder, so that what the provider imports from vitest is the project's copy. vitest finds
+  it through a link in the outermost node_modules of the path vitest is installed at, made for the run and removed
+  after; that folder is where pnpm's, npm's and Bun's layouts all let vitest's own files find a package. The
+  package.json, the lockfile and the tracked files are never changed. A link that a run killed before it could
+  remove it is removed by the next run. Only where the registry can't be reached, or has no such version, could
+  the sensor not run.
 - jest and `bun test`: their own coverage, which they bring, with the lcov reporter.
+
+The flags of vitest and jest name the changed files as what coverage covers and replace the project's exclusions
+with one that matches nothing, since a project's coverage include or exclude would hide a changed file, which would
+then read as loaded by no test. The flags reach the runner where the script's last command starts it; where an
+earlier command does (`vitest run && tsc`), the script up to the end of that command is run instead, with the
+node_modules/.bin folders on PATH as a package manager gives them, so the commands after it are left out.
 - any other runner whose code runs as files in Node processes (`node --test`, mocha, tsx): NODE_V8_COVERAGE, which
   every Node process honours and writes on exit. Its block ranges are read here. A file Node ran with its types
   stripped keeps every offset, so the ranges fall on the file as written; a file Node or a loader transformed is
@@ -15,16 +29,19 @@ manager the profile's `tests` part uses, with coverage on:
   brace is never reported.
 
 A changed file with code that no test loads is reported at its first line. Exit 0 with no finding, 1 with some, 2
-when the tests fail under coverage or the report can't be read, 127 when the coverage tool is missing.
+when the tests fail under coverage, the report can't be read or the provider can't be fetched, 127 when node is
+missing.
 
 usage: untested_typescript.py
 """
 
+import contextlib
 import json
 import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -66,18 +83,41 @@ def glob_re(pattern):
     return re.compile(out + r"\Z")
 
 
+def tracked(path):
+    return os.path.isfile(path) and subprocess.run(["git", "ls-files", "--error-unmatch", path],
+                                                   capture_output=True).returncode == 0
+
+
+def workspace_globs(folder):
+    """The member globs of a workspace whose root is this folder: a tracked pnpm-workspace.yaml's `packages`, else
+    the `workspaces` of a tracked package.json (npm, Yarn, Bun); None where the folder is no workspace's root."""
+    path = os.path.join(folder, "pnpm-workspace.yaml")
+    if tracked(path):
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return packages(f.read())
+    path = os.path.join(folder, "package.json")
+    if tracked(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                globs = json.load(f).get("workspaces")
+        except (OSError, ValueError, AttributeError):
+            return None
+        globs = globs.get("packages") if isinstance(globs, dict) else globs
+        if isinstance(globs, list):
+            return [g.strip().rstrip("/") for g in globs if isinstance(g, str) and g.strip()]
+    return None
+
+
 def members():
-    """The folders, relative to here, that a pnpm-workspace.yaml git tracks here or above names as its members: as
-    the engine reads them, each is a project of its own (rail docs languages). A package.json below this folder that
-    no workspace names belongs to this project."""
+    """The folders, relative to here, that a workspace whose root is here or above names as its members: as the
+    engine reads them, each is a project of its own (rail docs languages). A package.json below this folder that no
+    workspace names belongs to this project."""
     here, root = os.path.realpath("."), top()
     folder = here
     while True:
-        path = os.path.join(folder, "pnpm-workspace.yaml")
-        tracked = subprocess.run(["git", "ls-files", "--error-unmatch", path], capture_output=True).returncode == 0
-        if os.path.isfile(path) and tracked:
-            with open(path, encoding="utf-8", errors="replace") as f:
-                globs = packages(f.read())
+        globs = workspace_globs(folder)
+        if globs is not None:
+            globs = [("!" if g.startswith("!") else "") + re.sub(r"^(\./)+", "", g.lstrip("!")) for g in globs]
             keep = [glob_re(g) for g in globs if not g.startswith("!")]
             drop = [glob_re(g[1:]) for g in globs if g.startswith("!")]
             found = set()
@@ -142,36 +182,208 @@ def test_command(m):
 
 
 def with_args(m, command, args):
-    """The test command with arguments for the script's last command: npm passes them on only after `--`."""
+    """The test command with arguments for the script's last command: npm passes them on only after `--`, and pnpm
+    before version 10 refuses them after `pnpm test` but passes them on after `pnpm run test`."""
     quoted = " ".join(shlex.quote(a) for a in args)
-    return f"{command} -- {quoted}" if m["name"] == "npm" else f"{command} {quoted}"
+    if m["name"] == "npm":
+        return f"{command} -- {quoted}"
+    if m["name"] == "pnpm":
+        command = re.sub(r"(^|\s)test$", r"\1run test", command)
+    return f"{command} {quoted}"
 
 
-RUNNERS = {"vitest": r"(^|[\s/])vitest(\s|$)", "jest": r"(^|[\s/])jest(\s|$)", "bun": r"(^|\s)bun\s+test(\s|$)"}
+# `vp test` is Vite+'s, which runs vitest with vitest's flags.
+RUNNERS = {"vitest": r"(^|[\s/])(vitest|vp\s+test)(\s|$)", "jest": r"(^|[\s/])jest(\s|$)",
+           "bun": r"(^|\s)bun\s+test(\s|$)"}
+SEPARATORS = re.compile(r"&&|\|\||;|\|")
 
 
 def runner(script):
-    """'vitest', 'jest' or 'bun' when the test script's last command is that runner, else 'node'."""
-    last = re.split(r"&&|\|\||;|\|", script)[-1]
+    """('vitest', 'jest', 'bun' or 'node', and None or the part of the script to run). The runner is the one the
+    script's last command starts, else 'node'. Where the script starts vitest, jest or bun test in an earlier command
+    (`vitest run && tsc`), the flags would reach the last command instead: then the script up to the end of the
+    runner's command is run in its place, so what comes before it still runs and what comes after does not."""
+    parts, at = [], 0
+    for sep in SEPARATORS.finditer(script):
+        parts.append((script[at:sep.start()], sep.start()))
+        at = sep.end()
+    parts.append((script[at:], len(script)))
     for name, pattern in RUNNERS.items():
-        if re.search(pattern, last):
-            return name
-    for name, pattern in RUNNERS.items():
-        if re.search(pattern, script):
-            return f"{name}-not-last"
-    return "node"
+        if re.search(pattern, parts[-1][0]):
+            return name, None
+    for text, end in reversed(parts[:-1]):
+        for name, pattern in RUNNERS.items():
+            if re.search(pattern, text):
+                return name, script[:end].rstrip()
+    return "node", None
+
+
+def bins():
+    """PATH with each node_modules/.bin from here up to the repository's root in front, as a package manager gives
+    a script it runs."""
+    here, root, found = os.path.realpath("."), top(), []
+    while True:
+        found.append(os.path.join(here, "node_modules", ".bin"))
+        if here == root or os.path.dirname(here) == here:
+            break
+        here = os.path.dirname(here)
+    return os.pathsep.join(found + [os.environ.get("PATH", "")])
+
+
+GLOB = re.compile(r"([*?\[\]{}()!+@])")
+
+
+def own_files(name, files):
+    """The arguments that make the runner's coverage cover the changed files whatever the project's settings say,
+    which win over its config on the command line: a project's coverage include or exclude
+    (collectCoverageFrom, coveragePathIgnorePatterns in jest) must not hide a changed file, which would then read as
+    loaded by no test. The exclusion is replaced by one that matches nothing."""
+    escaped = [GLOB.sub(r"\\\1", path) for path in files]
+    if name == "vitest":
+        return [*[f"--coverage.include={path}" for path in escaped], "--coverage.exclude=.rail-excludes-nothing/**"]
+    if name == "jest":
+        return [*[f"--collectCoverageFrom={path}" for path in escaped],
+                "--coveragePathIgnorePatterns=/\\.rail-excludes-nothing/"]
+    return []
 
 
 def installed(package):
-    """The folder of a package in a node_modules here or in a folder above, up to the repository's root."""
+    """The folder of a package in a node_modules here or in a folder above, up to the repository's root. A link a
+    run of this sensor made, and was killed before it could remove, is removed and is no package."""
     here, root = os.path.realpath("."), top()
     while True:
         path = os.path.join(here, "node_modules", package)
-        if os.path.isdir(path):
+        if os.path.islink(path) and RUN_PREFIX in os.readlink(path):
+            os.unlink(path)
+        elif os.path.isdir(path):
             return path
         if here == root or os.path.dirname(here) == here:
             return None
         here = os.path.dirname(here)
+
+
+def above(name):
+    """Whether a file of this name is here or in a folder above, up to the repository's root."""
+    here, root = os.path.realpath("."), top()
+    while True:
+        if os.path.isfile(os.path.join(here, name)):
+            return True
+        if here == root or os.path.dirname(here) == here:
+            return False
+        here = os.path.dirname(here)
+
+
+# ---- vitest's coverage provider, where the project holds none
+
+PROVIDER = "@vitest/coverage-v8"
+
+
+class Unfetched(RuntimeError):
+    """The provider the project lacks could not be fetched: the sensor could not run, and says why."""
+
+
+RUN_PREFIX = "rail-vitest-coverage-"  # the temporary folder of one run, which the link in node_modules names
+
+
+def tools_dir():
+    """Where Rail keeps what it installs (rail docs languages): RAIL_TOOLS_DIR, else ~/.local."""
+    return os.environ.get("RAIL_TOOLS_DIR") or os.path.join(os.path.expanduser("~"), ".local")
+
+
+def provider_cache(version):
+    """The folder whose node_modules holds @vitest/coverage-v8 at this version and what it depends on, but no
+    vitest: fetched from npm's registry the first time, kept after. Raises RuntimeError with npm's reason when it
+    can't be fetched."""
+    parent = os.path.join(tools_dir(), "share", "rail", "vitest-coverage-v8")
+    folder = os.path.join(parent, version)
+    if os.path.isfile(os.path.join(folder, ".rail-fetched")):
+        return folder
+    if not shutil.which("npm"):
+        raise Unfetched(f"vitest's coverage provider is not in the project, and there is no npm on PATH to fetch"
+                           f" {PROVIDER}@{version} with")
+    os.makedirs(parent, exist_ok=True)
+    staging = tempfile.mkdtemp(prefix=".fetching-", dir=parent)
+    try:
+        with open(os.path.join(staging, "package.json"), "w") as f:
+            f.write('{"private": true}\n')
+        # --legacy-peer-deps: the provider's peer, vitest, is left out, so the run can only use the project's.
+        done = subprocess.run(["npm", "install", "--ignore-scripts", "--no-audit", "--no-fund", "--legacy-peer-deps",
+                               "--no-package-lock", "--loglevel=error", "--fetch-retries=1", f"{PROVIDER}@{version}"],
+                              cwd=staging, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
+        if done.returncode != 0 or not os.path.isdir(os.path.join(staging, "node_modules", PROVIDER)):
+            said = "; ".join(line.strip() for line in (done.stdout + done.stderr).splitlines()
+                             if line.strip() and "A complete log" not in line and " at " not in line)[:600]
+            raise Unfetched(f"vitest's coverage provider is not in the project, and {PROVIDER}@{version} could not"
+                               f" be fetched from npm's registry (npm exited {done.returncode}): {said}")
+        with open(os.path.join(staging, ".rail-fetched"), "w") as f:
+            f.write(f"{PROVIDER}@{version}\n")
+        try:
+            os.rename(staging, folder)
+        except OSError:  # another run fetched it first
+            if not os.path.isfile(os.path.join(folder, ".rail-fetched")):
+                raise
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    return folder
+
+
+def _entries(node_modules):
+    """The package folders of a node_modules: NAME and @SCOPE/NAME."""
+    for name in sorted(os.listdir(node_modules)):
+        if name.startswith("."):
+            continue
+        if name.startswith("@"):
+            for inner in sorted(os.listdir(os.path.join(node_modules, name))):
+                yield f"{name}/{inner}"
+        else:
+            yield name
+
+
+def _stop(signum, frame):
+    raise SystemExit(128 + signum)
+
+
+@contextlib.contextmanager
+def supplied(vitest):
+    """@vitest/coverage-v8 at the version of the project's vitest (the folder `vitest`), where vitest finds it, for
+    the time of the `with`. The provider is copied into a temporary folder whose node_modules links every package
+    it imports to the cache and `vitest` to the project's own, so that Node, which places a module where its real
+    path is, loads the provider beside the project's vitest and never a second one. vitest finds the provider
+    through a link in the outermost node_modules of vitest's real path: an ancestor of every folder its files
+    resolve a package from, under pnpm's .pnpm, Bun's .bun and npm's flat layout alike."""
+    real = os.path.realpath(vitest)
+    with open(os.path.join(real, "package.json"), encoding="utf-8") as f:
+        version = json.load(f)["version"]
+    cache = os.path.join(provider_cache(version), "node_modules")
+    at = real.find(os.sep + "node_modules" + os.sep)
+    if at < 0:
+        raise RuntimeError(f"vitest is installed at {real}, in no node_modules, so a provider can't be put beside it")
+    outer = real[:at + len(os.sep + "node_modules")]
+    run = tempfile.mkdtemp(prefix=RUN_PREFIX)
+    scope = os.path.join(outer, "@vitest")
+    link = os.path.join(scope, "coverage-v8")
+    made_scope = not os.path.isdir(scope)
+    signal.signal(signal.SIGTERM, _stop)
+    try:
+        mine = os.path.join(run, "node_modules")
+        for name in _entries(cache):
+            if name in (PROVIDER, "vitest"):
+                continue
+            os.makedirs(os.path.dirname(os.path.join(mine, name)), exist_ok=True)
+            os.symlink(os.path.join(cache, name), os.path.join(mine, name))
+        shutil.copytree(os.path.join(cache, PROVIDER), os.path.join(mine, PROVIDER), symlinks=True)
+        os.symlink(real, os.path.join(mine, "vitest"))
+        os.makedirs(scope, exist_ok=True)
+        os.symlink(os.path.join(mine, PROVIDER), link)
+        yield
+    finally:
+        if os.path.islink(link) and os.readlink(link).startswith(run):
+            os.unlink(link)
+        if made_scope:
+            with contextlib.suppress(OSError):
+                os.rmdir(scope)
+        shutil.rmtree(run, ignore_errors=True)
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
 
 
 def run_tests(command, env):
@@ -454,23 +666,36 @@ def v8(command, env, files, texts):
 
 # ---- a runner's own coverage
 
-def lcov_run(m, command, env, script, name, folder):
-    """{path: {line: hits}} from the runner's lcov report, or None when the run failed. Ends the sensor with 127
-    when vitest has no coverage provider."""
+def lcov_run(m, command, env, script, name, folder, files, direct=False):
+    """{path: {line: hits}} from the runner's lcov report, or None when the run failed. Raises RuntimeError when
+    vitest has no coverage provider and none can be fetched. `direct`: `command` is the runner's own command line,
+    which takes the flags as they are."""
+    provided = contextlib.nullcontext()
     if name == "vitest":
-        if not (installed("@vitest/coverage-v8") or installed("@vitest/coverage-istanbul")):
-            print("vitest runs this project's tests, and measuring them needs its coverage provider among the"
-                  " project's dev dependencies: add @vitest/coverage-v8 at the version of vitest.", file=sys.stderr)
-            raise SystemExit(127)
         args = ["--coverage.enabled=true", "--coverage.reporter=lcov", f"--coverage.reportsDirectory={folder}",
                 "--coverage.clean=true", *[f"--coverage.thresholds.{k}=0"
                                            for k in ("lines", "functions", "branches", "statements")]]
+        # The provider's check comes first: a link an earlier run left is removed there.
+        if not (installed(PROVIDER) or installed("@vitest/coverage-istanbul")):
+            vitest = installed("vitest")
+            if vitest:
+                provided = supplied(vitest)
+                args.append("--coverage.provider=v8")  # a config that names istanbul has no istanbul to load
+            elif not above(".pnp.cjs"):
+                print("vitest runs this project's tests, and it is not installed in a node_modules here or above:"
+                      " the project's setup has not run.", file=sys.stderr)
+                return None
+            # Yarn's Plug'n'Play keeps no node_modules: vitest finds the project's own provider, if it holds one,
+            # through Yarn's loader, and none can be lent to it.
     elif name == "jest":
         args = ["--coverage", "--coverageReporters=lcov", f"--coverageDirectory={folder}", "--coverageThreshold={}"]
     else:
         args = ["--coverage", "--coverage-reporter=lcov", f"--coverage-dir={folder}"]
-    if not run_tests(with_args(m, command, args), env):
-        return None
+    args += own_files(name, files)
+    run = f"{command} {' '.join(shlex.quote(a) for a in args)}" if direct else with_args(m, command, args)
+    with provided:
+        if not run_tests(run, env):
+            return None
     try:
         with open(os.path.join(folder, "lcov.info"), encoding="utf-8") as f:
             hits = untested.lcov(f.read(), ".")
@@ -506,18 +731,19 @@ def main():
         return 127
     m = manager(data["managers"])
     command, env = test_command(m), dict(os.environ)
-    name = runner(script)
-    if name.endswith("-not-last"):
-        print(f"The test script `{script}` runs {name.split('-')[0]}, but not as its last command, so the coverage"
-              " flags can't reach it.", file=sys.stderr)
-        return 2
+    name, part = runner(script)
+    if part:
+        command, env = part, dict(env, PATH=bins())
     try:
         texts = stripped(files)
         if name == "node":
             hits = v8(command, env, files, texts)
         else:
             with tempfile.TemporaryDirectory(prefix="rail-lcov-") as folder:
-                hits = lcov_run(m, command, env, script, name, folder)
+                hits = lcov_run(m, command, env, script, name, folder, files, direct=bool(part))
+    except Unfetched as e:
+        print(e, file=sys.stderr)
+        return 2
     except (RuntimeError, ValueError, KeyError, OSError) as e:
         print(f"The coverage could not be read: {e}", file=sys.stderr)
         return 2

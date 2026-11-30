@@ -113,7 +113,8 @@ def checks(project):
     tools = sensors.tools(project)
     if tools:
         from . import toolbox
-        gone = [f"{tool} (sensor {name})" for name, tool in tools.items() if not toolbox.which(tool)]
+        # present, not which: a tool such as llvm-tools is a component of a toolchain and no program on PATH.
+        gone = [f"{tool} (sensor {name})" for name, tool in tools.items() if not toolbox.present(tool)]
         found.append(("sensors", not gone, f"the tools of the {len(tools)} sensors are on this machine" if not gone else
                       f"not on this machine: {', '.join(gone)}; a sensor whose tool is missing can't run at ship"))
     found += listed_tools(project)

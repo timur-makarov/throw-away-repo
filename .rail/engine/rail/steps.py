@@ -74,6 +74,13 @@ class Run:
             self.events.append(event(self.t.id, "step", **fields, **more))
         if detail:
             receipt["detail"] = detail
+        # What a runner's log keeps of a step: `rail ci` writes no journal, so its receipts say what each step took,
+        # how many tests ran and which sensors.
+        if duration_ms is not None:
+            receipt["duration_ms"] = duration_ms
+        for key in ("tests", "sensors"):
+            if more.get(key):
+                receipt[key] = more[key]
         self.steps.append(receipt)
         if status in TRIED and not passed and not self.failure:
             self.failure = (step, output or detail or "")
@@ -491,18 +498,19 @@ def new_tests(project, t, ticket, ref, patch_id):
 
 def base_counts(project, t, ref, patch_id, run):
     """Count the base branch's tests on this machine, and return the base_counts event: for each verify step of this
-    ship that ran fewer tests than the base branch's journal last recorded for it, what the same command runs on the
-    base branch's code here, in a scratch worktree after the project's setup. The journal's count may come from
-    another machine, which has a service or a tool this one lacks; the count taken here is a fact about the change
-    (rail docs triage). It runs once for a patch, and only when a count fell, since it costs a setup and a test
-    run. None when no count fell, the patch already has its event, or something went wrong."""
+    ship that ran fewer tests than the base branch's journal last recorded for it, or that the journal holds no count
+    of (a project's first tickets), what the same command runs on the base branch's code here, in a scratch worktree
+    after the project's setup. The journal's count may come from another machine, which has a service or a tool this
+    one lacks; the count taken here is a fact about the change (rail docs triage). It runs once for a patch, and
+    only for such a step, since it costs a setup and a test run. None when there is no such step, the patch
+    already has its event, or something went wrong."""
     if any(e.get("event") == "base_counts" and e.get("patch_id") == patch_id for e in t.events):
         return None
     fell = {}
     for e in run.events:
         if e.get("event") == "step" and e.get("result") == "pass" and isinstance(e.get("tests"), dict):
             before = counted.on_base(project, e["step"])
-            if before and e["tests"]["ran"] < before["ran"]:
+            if not before or e["tests"]["ran"] < before["ran"]:
                 fell[e["step"]] = before
     if not fell:
         return None
@@ -530,7 +538,7 @@ def base_counts(project, t, ref, patch_id, run):
                     here[step] = tests
         return event(t.id, "base_counts", patch_id=patch_id, base=base[:12], steps=here,
                      journal={step: {"ran": b["ran"], "skipped": b["skipped"], "ticket": b["ticket"]}
-                              for step, b in fell.items()})
+                              for step, b in fell.items() if b})
     except Exception:
         return None  # a fact the engine couldn't gather: the ship goes on without it
 
@@ -567,10 +575,13 @@ def check(project, nn, ticket, ref, cwd, tier, run, patch_id, accepted=None, off
     started: the checks end after the sensors.
     """
     # The dependencies the change adds to a manifest are looked up before verify, which may install them (rail docs
-    # kinds). A revert puts back what its ticket took out, which was there before.
+    # kinds). A revert puts back what its ticket took out, which was there before. CI has looked them up already,
+    # before its setup.
     from . import newdeps
-    run.new_dependencies = newdeps.added(project, ref) if project.config["dependencies"]["lookup"] \
-        and ticket.get("kind") != "revert" else []
+    looked_up = getattr(run, "looked_up", False)
+    if not looked_up:
+        run.new_dependencies = newdeps.added(project, ref) if project.config["dependencies"]["lookup"] \
+            and ticket.get("kind") != "revert" else []
 
     errors = lint(ticket, expect_id=nn)
     if accepted and not errors:
@@ -639,7 +650,7 @@ def check(project, nn, ticket, ref, cwd, tier, run, patch_id, accepted=None, off
                           output="ARCHITECTURE.md:\n" + "\n".join(f"- {p}" for p in problems)):
             return _stop(run, "doc-lint")
 
-    if run.new_dependencies and not newdeps.step(project, run, patch_id, run.new_dependencies):
+    if run.new_dependencies and not looked_up and not newdeps.step(project, run, patch_id, run.new_dependencies):
         return _stop(run, "dependencies")
 
     if not verify(project, nn, ref, cwd, changed, run, patch_id, again):
@@ -793,9 +804,12 @@ def ship(project, f, run):
     # Every check passed: the facts of this patch that raise a question for the triage step. An answer that stopped
     # this same patch still stands, and fails the step again.
     from . import triage
-    for held in (base_tests(project, t, Ticket(text or ""), ref, patch_id),
-                 new_tests(project, t, Ticket(text or ""), ref, patch_id),
-                 base_counts(project, t, ref, patch_id, run)):
+    old = base_tests(project, t, Ticket(text or ""), ref, patch_id)
+    # Old tests that fail on the new code raise `old-test`, and `fewer-tests` is then not asked: no count is taken.
+    lost = any(c.get("result") == "red"
+               for c in (old or triage.base_tests_of(t.events, patch_id) or {}).get("commands") or [])
+    for held in (old, new_tests(project, t, Ticket(text or ""), ref, patch_id),
+                 None if lost else base_counts(project, t, ref, patch_id, run)):
         if held:
             run.events.append(held)
     if not triage.raise_at_ship(project, f, run, ref, patch_id):
@@ -810,7 +824,8 @@ def precheck(project, f):
     leaves out the rebase, the split offer, the second run that names a flake, the product and the triage, and it
     writes no event, so it is no attempt: the ship's own run is the one that counts. The fix step runs first, as in
     a ship, and its commit may be pushed by a save before the ship: [skip ci]. Returns (the step that failed or None,
-    its output, why the failure is not the worker's to mend or None, the files the fix step changed)."""
+    its output, why the failure is not the worker's to mend or None, the files the fix step changed, the failed
+    step's detail)."""
     t, ref = f.t, f.t.ref
     run = Run(project, t)
     project.use_trees(ref)
@@ -821,19 +836,20 @@ def precheck(project, f):
         check(project, t.id, Ticket(text or ""), ref, t.worktree, f.tier, run, project.patch_id(ref),
               accepted=f.accepted, drive=False)
     if not run.failure:
-        return None, "", None, fixed
+        return None, "", None, fixed, ""
     step, output = run.failure
     failed = [s for s in run.steps if s.get("result") == "fail"][-1]
+    detail = failed.get("detail") or ""
     # What a ship does not count as an attempt is not the worker's to mend either.
     if failed["status"] == "could_not_run":
-        return step, output, "the machine could not start it", fixed
+        return step, output, "the machine could not start it", fixed, detail
     if family(step) in ("verify", "checks", "sensors"):
         down = tools.down(project)
         if down:
-            return step, output, f"a tool the project declares is out of reach ({tools.down_said(down)})", fixed
+            return step, output, f"a tool the project declares is out of reach ({tools.down_said(down)})", fixed, detail
     if family(step) == "verify" and base_fails_verify(project, step):
-        return step, output, "it fails on the base branch too", fixed
-    return step, output, None, fixed
+        return step, output, "it fails on the base branch too", fixed, detail
+    return step, output, None, fixed, detail
 
 
 def ship_failed_brief(t, run):
@@ -854,6 +870,11 @@ def ship_failed_brief(t, run):
 # --- merge -------------------------------------------------------------------------
 
 
+# What a ship writes between its steps and its `shipped` event beside them: the facts it gathered once for the patch,
+# and the questions a triage run was asked and what it answered. They end no ship's list of steps.
+SHIP_FACTS = ("base_tests", "new_tests", "base_counts", "question", "answered")
+
+
 def describe(project, t, ticket, tier):
     """The PR title and description. Locally they are the squash commit's subject and body."""
     title = ticket.title.strip()
@@ -864,7 +885,7 @@ def describe(project, t, ticket, tier):
             run_events.append(e)
         elif run_events and e.get("event") in ("step", "tier_raised"):
             run_events.append(e)
-        elif run_events:
+        elif run_events and e.get("event") not in SHIP_FACTS:
             break
     rows = []
     for e in reversed(run_events):

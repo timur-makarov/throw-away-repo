@@ -61,11 +61,15 @@ them on. So Rail's repository holds none, and neither does a project's:
   of rules, and a ticket's to try.
 - **What runs.** `semgrep scan` on the files the change adds or edits, with `--metrics=off`,
   `--disable-version-check` and `--disable-nosem`: no usage data leaves the machine, and a `nosemgrep` comment
-  hides nothing. A finding reads `path:line: RULE: the rule's message`.
+  hides nothing. A finding reads `path:line: RULE: the rule's message`. A finding in a test file (the profile's
+  `tests` paths) is dropped, as Semgrep's own list of what to skip drops test folders: Rust's rule on
+  `std::env::temp_dir()` fired on the helper Rail's Rust sample's own tests make their files with.
 - **Which rules.** Of the language's folder (TypeScript reads `typescript` and `javascript`), the rules of a
-  `security` folder that are in no `audit` folder below it: 131 rule files for Python, 78 for TypeScript, 19
-  for Go, 10 for Rust. An `audit` rule marks a place to look at, and the folders of correctness, best practice,
-  maintainability and portability hold taste that a profile's linter has already or a project may not share.
+  `security` folder that are in no `audit` folder below it and whose own metadata does not say `subcategory:
+  audit`: 93 rule files for Python, 49 for TypeScript, 10 for Go, 3 for Rust. An `audit` rule marks a place to
+  look at, not a fault (Rust's `temp-dir` reports every `std::env::temp_dir()`), and the folders of
+  correctness, best practice, maintainability and portability hold taste that a profile's linter has already
+  or a project may not share.
   One security rule is left out, `python.lang.security.use-defusedcsv`, which reports every use of the `csv`
   module and asks for a package in its place. The whole set was run first, and this is what it showed (Changes
   people merged, below).
@@ -90,23 +94,29 @@ nothing.
   project's are not read, so an `omit` or a `# pragma: no cover` hides nothing.
 - **What is no finding.** A line that is no code (a comment, a blank line, a declaration); a test file; a
   generated file; a change that touches only test files, which starts nothing.
-- **A line that cannot have a test** is answered with a `SENSOR(NN): why` comment on it, as for any sensor,
-  and a triage run judges the reason against the ticket (`rail docs triage`).
+- **A line no test can reach** is deleted. Where the code cannot do without it (a guard the compiler or the
+  linter asks for), it stays with a `SENSOR(NN): why` comment on it, as for any sensor, and a triage run judges
+  the reason against the ticket (`rail docs triage`).
 - **Tests that fail with coverage on** are "could not run", not a pass: `verify` passed the same tests
   without it, so the cause is the measuring, and the sensor prints the tests' output.
 - **A line counts as run when any part of it ran.** A condition on one line with its body is run when the
   condition was read.
 - **Off.** `sensors_off = ["*-untested"]`, first in `.rail/config.toml`, or one of them by its id.
-- **A project that tests with vitest adds its coverage provider once**: `@vitest/coverage-v8`, at vitest's
-  version, as a development dependency. vitest measures nothing without it, and until it is there
-  `typescript-untested` could not run on any change to the project's code.
+- **vitest's coverage provider is Rail's to bring** where the project holds none. vitest measures nothing
+  without `@vitest/coverage-v8` at its own version, so the sensor fetches that version once into the tools
+  folder (`share/rail/vitest-coverage-v8/VERSION`, with no second vitest beside it) and, for the run, links a
+  copy from the `node_modules` vitest itself was loaded from. The link is taken away after the run, a run
+  that was killed leaves one the next run removes, and neither `package.json` nor the lockfile changes. Where
+  the registry is out of reach the sensor could not run and says why. Run with pnpm, npm and Bun on vitest
+  3.2 and 4.1. Under Yarn's Plug'n'Play there is no `node_modules` to link into, and the project needs the
+  provider itself.
 
 | Sensor | Measures with | Runs | Never reports |
 |---|---|---|---|
-| `python-untested` | coverage.py 7.17.5, laid over the project's environment by `uv run --with`, with pytest; neither the environment nor `uv.lock` is changed | `python -m coverage run -m pytest -q` in the project's folder, counting a Python the tests start as a subprocess | an `if TYPE_CHECKING:` block, a body that is `...`, a top-level `if __name__ == "__main__":` block, a workspace member's files from the root |
-| `go-untested` | the Go toolchain's own coverage | `go test -covermode=set -coverpkg=./... ./...` in the module's folder, with no `-race`. `-coverpkg` makes a line count that only another package's test runs | a lone closing brace, an empty function, the body of `func main` in a main package, a file the build leaves out on this machine (`_windows.go`), a nested module's files |
-| `rust-untested` | rustc's own instrumentation (`-C instrument-coverage`) on the package's crates and not on its dependencies, read with the `llvm-tools` rustup component | `cargo test --locked -p NAME` in a target folder of its own, `target/rail-untested`, since cargo would hand `verify` the instrumented build otherwise | code inside `#[cfg(test)]` and `#[test]` items, a file of a test module, `build.rs`, `examples/`, `benches/` |
-| `typescript-untested` | the test runner's own coverage for vitest, jest and `bun test`; for any other runner in Node (`node --test`, tsx) the ranges Node itself writes under `NODE_V8_COVERAGE`, placed on the file's lines through Node's type stripping or the source map Node keeps. vitest needs `@vitest/coverage-v8` in the project, and without it the sensor could not run and says so | the project's `test` script, through its package manager | a line that holds only types, a file that holds only types, `*.d.ts` and `*.config.*` files, a workspace member's files from the root |
+| `python-untested` | coverage.py 7.17.5, laid over the project's environment by `uv run --with`, with pytest; neither the environment nor `uv.lock` is changed | `python -m coverage run -m pytest -q` in the project's folder, counting a Python the tests start as a subprocess, with `PYTHONHASHSEED=0` unless the machine sets one (a test that walks a set of strings runs one branch or another by the seed) | an `if TYPE_CHECKING:` block, under whatever name `typing` is imported, a body that is `...`, a top-level `if __name__ == "__main__":` block, a tool's settings no test imports (`docs/conf.py`, `noxfile.py`, `setup.py`), a workspace member's files from the root |
+| `go-untested` | the Go toolchain's own coverage | `go test -covermode=set -coverpkg=./... ./...` in the module's folder, with no `-race`. `-coverpkg` makes a line count that only another package's test runs | a lone closing brace, an empty function, the body of `func main` in a main package, a `return ..., err` with only zero values and names before `err` that is the whole body of an `if err != nil` (it hands an error up and holds no logic; Rust writes it as `?` on the call's own line, which counts with the call; a return that wraps the error or does anything first is reported), a file the build leaves out on this machine (`_windows.go`), a nested module's files |
+| `rust-untested` | rustc's own instrumentation (`-C instrument-coverage`) on the package's crates and not on its dependencies, read with the `llvm-tools` rustup component | `cargo test --locked -p NAME` in a target folder of its own, since cargo would hand `verify` the instrumented build otherwise. The folder is one for all the worktrees of a clone, `rail/cache/rust-untested` in the git common dir | code inside `#[cfg(test)]` and `#[test]` items, a file of a test module, `build.rs`, `examples/`, `benches/`, a line that holds only closing brackets or only an attribute (rustc counts the `}` after a `return` as never run, and puts a derive macro's code on the attribute's line) |
+| `typescript-untested` | the test runner's own coverage for vitest, jest and `bun test`; for any other runner in Node (`node --test`, tsx) the ranges Node itself writes under `NODE_V8_COVERAGE`, placed on the file's lines through Node's type stripping or the source map Node keeps. Where a vitest project holds no coverage provider, Rail lends it one (above). What the project's own settings leave out of coverage is measured all the same: the changed files are named on the command line | the project's `test` script, through its package manager | a line that holds only types, a file that holds only types, `*.d.ts` and `*.config.*` files, a workspace member's files from the root |
 
 What each was seen to get wrong or not cover:
 
@@ -120,12 +130,19 @@ What each was seen to get wrong or not cover:
 - **Rust.** A match arm written on one line counts as run when its pattern was tried, whether or not its body
   ran. Doc tests run and count for nothing, so a line only a doc test reaches is reported. Only the package's
   own tests count, as in `verify`: a line of one workspace member that only another member's tests reach is
-  reported. A project's own `RUSTC_WRAPPER` (sccache) is replaced for this build.
+  reported. A project's own `RUSTC_WRAPPER` (sccache) is replaced for this build. The instrumented build is
+  shared by the clone's worktrees, so the dependencies are built once for a repository. Cargo gives a
+  workspace's own crates the same names in every checkout and reuses a build when no file is newer than it,
+  so a checkout with older files would be measured on another checkout's code: the sensor notes which
+  checkout built last and cleans the workspace's own crates and its path dependencies when another one
+  comes. One run at a time works in the folder, under a file lock, and a second run for the same clone
+  waits for it inside the sensors' timeout. Nothing removes the folder but a person (`cargo clean` does not
+  reach it): it goes with the clone.
 - **TypeScript.** A function written on one line and never called counts as run, since its `export const`
-  part ran when the file was loaded. A file the project's own vitest or jest settings leave out of coverage
-  reads as loaded by no test. The coverage flags reach vitest or jest only when it is the last command of
-  the `test` script; a wrapper of another name is read through Node's ranges, which do not hold what vitest
-  ran. A child process that is killed writes nothing, so code only it ran reads as not run. Run here:
+  part ran when the file was loaded. Where vitest, jest or `bun test` is not the last command of the `test`
+  script, the script runs up to the runner's own command, and the commands after it do not run; a wrapper
+  of another name is read through Node's ranges, which do not hold what vitest ran. Vite+'s `vp test` is
+  read as vitest. A changed file outside vitest's `root` is not measured. A child process that is killed writes nothing, so code only it ran reads as not run. Run here:
   `node --test`, tsx, vitest 3 and 4, jest 30 on JavaScript, `bun test`. Not run: yarn, jest on TypeScript,
   mocha.
 
@@ -139,11 +156,13 @@ What each was seen to get wrong or not cover:
 | Rail's Go sample | 33 to 34 s with nothing built, 2.2 s after | 44 to 46 s | 0.9 to 2.1 s |
 | Rail's Rust sample | 1.2 s, 0.1 s after | 1.9 s | 0.7 to 0.8 s |
 | fd (Rust, about 100 dependencies) | 381 s with nothing built, 6 s after | 248 s, and 489 MB more on disk | 5.9 to 10.9 s |
+| fd, a second checkout of the same clone | | 23 s after the first checkout's 317 s: none of the 65 dependency crates built again | |
 | Rail's TypeScript sample | 0.5 to 0.6 s | 0.8 s | 0.8 to 1.0 s |
 
-In Rust the first run in a checkout builds every dependency a second time, and each ticket has a worktree of
-its own: a project whose build takes minutes pays them once more for each ticket, or switches
-`rust-untested` off. The sensor does not start for a change that touches no code of the language.
+In Rust the first run in a clone builds every dependency a second time. The tickets after it reuse that
+build, each from a worktree of its own, and build only the project's own crates. `verify`'s own build is
+still made once in each ticket's worktree. The sensor does not start for a change that touches no code of
+the language.
 
 On the last 30 commits of a project each, taken as tickets (`tests/past_commits.py`):
 
@@ -152,7 +171,9 @@ On the last 30 commits of a project each, taken as tickets (`tests/past_commits.
 | httpx (Python) | 0 | 4, where one of httpx's tests fails with the newest commit's dependencies, with coverage or without | nothing: 6 of the 30 commits touch code that is no test, and the 2 the sensor could run added no line a test missed |
 | chi (Go) | 1 | 0 | two `return false` branches of a new function that the commit's 136 new test lines do not reach |
 | fd (Rust) | 3 | 0 | lines the commits added and no test runs; 13 of the 30 commits touch a `.rs` file |
-| zod (TypeScript) | 0 | 27: zod has no coverage provider for vitest, and its `test` script calls a package manager that was not on the machine | nothing: the 3 commits it ran on touch no TypeScript source |
+| zod (TypeScript) | 0 | 27: its `test` script calls a package manager (`nub`) that was not on the machine, so nothing could be installed or run | nothing: the 3 commits it ran on touch no TypeScript source |
+| antfu/utils (TypeScript, vitest 3, 60 commits, provider lent by Rail) | 9 | 0 | 51 lines; 20 of them were checked by putting a `throw` on the line and running the project's tests, which still passed for all 20 |
+| sxzz/magic-string-ast (TypeScript, vitest 4, 60 commits, provider lent) | 2 | 0 | 2 lines, both checked the same way and both true |
 
 So of the four, the sensor was seen to judge changes people merged in Go and Rust only: 4 of 60 commits
 failed. For Python and TypeScript these runs say that it starts and stops cleanly, not how often it fails.
@@ -257,14 +278,17 @@ hours on one machine.
   `reportUnknownArgumentType` on 24, `reportUnknownMemberType` on 21, `reportAny` on 19,
   `reportUnknownVariableType` on 15. A project whose old code is not annotated meets this on most changes,
   since a new line that reads an old untyped value has an unknown type. `typescript-types` failed 18 of 270.
-- **Semgrep.** 71 commits. Eight of them were stopped by a rule of a `security` folder outside `audit`. The
-  others were stopped by an `audit` rule, which marks a place to look at
+- **Semgrep.** 71 commits. Eight of them were stopped by a rule of a `security` folder outside `audit`, and
+  seven of those eight by a rule whose own metadata calls it an audit rule
+  (`javascript.lang.security.html-in-template-string` on 6, `rust.lang.security.temp-dir` on 1). The
+  others were stopped by a rule in an `audit` folder, which marks a place to look at
   (`go.lang.security.audit.xss.no-direct-write-to-responsewriter` on 13 of chi's commits, an HTTP router), or
   by a rule that is not about security: `typescript.react.portability.i18next.jsx-not-internationalized` on
   14, `javascript.lang.correctness.missing-template-string-indicator` on 13,
-  `python.lang.maintainability.useless-inner-function` on 8. So the set was cut to the security rules outside
-  `audit`. Counted from the same runs, the rules that are left fail 8 of the 1,330 commits and the column
-  "Any sensor" falls with it; the commits were not run again with the cut set.
+  `python.lang.maintainability.useless-inner-function` on 8. So the set was cut to the security rules that
+  are no audit rules. Counted from the same runs, the rules that are left fail 1 of the 1,330 commits
+  (`go.lang.security.injection.open-redirect`, on chi) and "Any sensor" falls from 234 to 207; the commits
+  were not run again with the cut set.
 - **Dead code.** `python-dead` failed none of 260, `go-dead` 6 of 400, `typescript-deps` 11 of 270.
 
 Six small tickets on the Python sample were each given twice to a worker (Sonnet) through `rail work` with
@@ -308,6 +332,34 @@ The same was then done on two more projects, six tickets each, twice (2026-11-29
   six of the TypeScript sample were each given once more: all twelve merged in one round and passed the
   unseen tests, for 0.08 to 0.28 dollars each. One was mended once by `rail work` after its own `verify`
   failed; no sensor failed a ship, and the workers' tests ran every line they added.
+
+On 2026-11-30 the same was done where a finding was certain, since easy tickets had shown little: tickets on
+Rail's Go and Rust samples built so that the short way to do each trips a sensor or raises a triage question,
+and work planted on the Python sample that already holds a fault, each with its expected result written down
+before the run and proved with no model first.
+
+- **Rail's Go sample**, ten tickets twice: all twenty merged and nineteen passed the unseen tests (the one
+  that failed ignores an argument of its command, which no check of Rail's looks for). Workers wrote the
+  careful form by themselves most of the time: the file-permission and complexity findings fired only on
+  planted work, and were mended in one round. Two findings were wrong and are now gone: gosec's G703
+  refused a command that opens the file it is given, and `go-untested` reported an error return under a
+  call that cannot fail, where its advice to delete the line met the linter, and the triage run then
+  refused the worker's `SENSOR` comment. `go-dead`, `go-semgrep` and the step `dependencies` met nothing.
+  5.28 dollars.
+- **Rail's Rust sample**, eight tickets and five planted ones, twenty-six runs: all merged and passed the
+  unseen tests. Planted work was mended in one round in 8 of 8, with no `SENSOR` comment. In 12 of 16 runs
+  the worker's own tests met a Semgrep rule on temporary files; the triage runs split on it, 2 `holds` and 4
+  `does-not-hold`. That rule calls itself an audit rule and the finding was in a test file: neither is read
+  now. 4.28 dollars.
+- **Planted work on the Python sample**, 21 situations, 41 runs: every run did what its situation expected
+  once three situations were corrected, and all merged and passed the unseen tests. `python-untested` was
+  met in 6: an unreachable guard was deleted in 2, and a test was written in 4. `python-undeclared` in 4: with
+  the manifest in scope the package was declared and looked up; with it out of scope both workers declared
+  it all the same, lost a round to `scope`, then wrote the code without it, which the fix line now says to
+  do. The step `dependencies` refused a package that does not exist and one inside the cooldown, 2 runs each;
+  the workers then used the standard library, but had to find the reason in the journal, since a failed
+  lookup did not reach the next brief: it does now. The triage questions' results are in `rail docs triage`.
+  5.06 dollars.
 
 What the runs could not check:
 

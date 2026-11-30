@@ -6,7 +6,7 @@ manifests = ["pyproject.toml", "setup.cfg", "requirements*.txt"]   # file names,
 domains = ["pypi.org", "files.pythonhosted.org"]           # the package index, for the agent's own installs
 generated = ["**/*_pb2.py", "**/*_pb2_grpc.py"]            # protobuf and gRPC output, left out of the size count
 migration_paths = ["**/alembic/versions/**"]               # Alembic's migrations
-tests = ["**/tests/**", "**/test_*.py", "**/*_test.py", "**/conftest.py", "**/pytest.ini"]
+tests = ["**/tests/**", "**/test/**", "**/test_*.py", "**/*_test.py", "**/conftest.py", "**/pytest.ini"]
 
 # A project's commands: `setup`, and the parts of `verify`, run in the project's folder. A [[projects]] entry of
 # the config puts the repository's own commands in their place. `member_setup` is the setup of a member of a uv
@@ -80,6 +80,8 @@ fix = [
   { tool = "ruff", files = ["*.py", "*.pyi"], run = "ruff format --force-exclude {files}" },
 ]
 
+# A rule matches part of a line, so `@pytest.mark.skip` holds `@pytest.mark.skipif(` too: a change adds no skip
+# of any kind, and a test that cannot run on a machine is left for a person to allow (`[[rules]] allow`).
 [[rules]]
 id = "no-new-python-suppressions"
 files = "**/*.py"
@@ -113,11 +115,14 @@ fix = "Make every type known: annotate what has none, narrow a value with isinst
 # Semgrep, with Semgrep's own rules for Python, on the files a change touches (rail docs sensors). The rules are
 # fetched at the commit Rail's list names and are in no repository; `sensors_off = ["*-semgrep"]` switches the
 # sensor off in every language.
+# Test files are left out, as Semgrep's own list of what to skip leaves them out: a rule on how a temporary file is
+# made, or on a password written in the code, says nothing of a test.
 # Not tested with a model run: the fix line.
 [[sensors]]
 id = "python-semgrep"
 command = 'python3 "$RAIL_ENGINE/sensors/semgrep_scan.py" python'
 tools = ["semgrep", "semgrep-rules"]
+tests = false
 fix = "Do what the rule's message asks."
 
 # An import of a package the project does not declare, or declares for development only, or has only because
@@ -129,7 +134,7 @@ id = "python-undeclared"
 command = 'python3 "$RAIL_ENGINE/sensors/deptry_check.py"'
 tools = ["uv", "deptry"]
 tests = false
-fix = "Declare the package in the project's manifest with its package manager (uv add NAME, poetry add NAME), so that the lockfile holds it too. Never declare a package to quiet this: first see that it exists under that name and is the one you mean."
+fix = "Declare the package in the project's manifest with its package manager (uv add NAME, poetry add NAME), so that the lockfile holds it too, when the manifest is inside the ticket's scope; when it is not, write the code without the package or with one the manifest declares. Never declare a package to quiet this: first see that it exists under that name and is the one you mean."
 
 # Code a change leaves with nothing referring to it (rail docs sensors): vulture's findings, less every name that
 # is written anywhere else in the repository. It compares with the base, so what was unused before fails nothing,
@@ -153,4 +158,4 @@ id = "python-untested"
 command = 'python3 "$RAIL_ENGINE/sensors/untested_python.py"'
 tools = ["uv"]
 tests = false
-fix = "Write a test that runs the line, or delete the line if nothing can reach it."
+fix = "Write a test that runs the line. Delete a line nothing can reach; where it has to stay (a guard the compiler or the linter asks for), keep it and say in a SENSOR comment why nothing reaches it."

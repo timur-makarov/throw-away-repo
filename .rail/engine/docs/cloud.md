@@ -182,7 +182,9 @@ those of the repository's `.claude/settings.json` (30 minutes and 2 hours as Rai
 machine's settings already hold is left alone. Without them a session that loads no repository settings has
 the Bash tool's own ceiling of 10 minutes, and the Bash call that runs `rail work` would end before a long
 worker run does. That such a session reads the two variables from the machine's settings is assumed from how
-the hooks reach it, and was not checked in a cloud session.
+the hooks reach it, and was not checked in a cloud session. What the 30 minutes cost: a command that waits for
+input nobody sends sits there that long. One worker run in the model tests began a command with `cat > FILE`
+and no input, sat for 30 minutes, then went on and merged.
 
 
 - the guard finds the project a command runs in (`cd repo && git push origin main` is still denied), also

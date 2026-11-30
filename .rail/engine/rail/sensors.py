@@ -213,8 +213,14 @@ def every(project, ref=None):
 
 
 def due(project, changed):
-    """The sensors whose paths the change touches."""
-    return [s for s in every(project) if any(match_any(s.get("paths") or ["**"], p) for p in changed)]
+    """The sensors whose paths the change touches. A profile's sensor counts only the files of its own project: a
+    file of a project in a folder below, such as go/ below a Python project at the root, is that project's alone,
+    as it is for setup and verify (Layout.owners)."""
+    from . import layout
+    owners = {path: {p["name"] for p in layout.owners_among(project.projects_in_force, path)} for path in changed}
+    return [s for s in every(project)
+            if any(match_any(s.get("paths") or ["**"], p) and (not s.get("project") or s["project"] in owners[p])
+                   for p in changed)]
 
 
 def untracked(project, cwd):
@@ -239,7 +245,7 @@ def check(project, nn, ref, cwd, changed, loose=False):
     sensors = due(project, changed)
     if not sensors:
         return None
-    added, kept, excused, ms_all = None, [], [], 0
+    added, kept, excused, ms_all, ran = None, [], [], 0, []
     with base_files(project) as env:
         for sensor in sensors:
             # A profile's sensor runs in its project's folder, and names files from there.
@@ -250,15 +256,16 @@ def check(project, nn, ref, cwd, changed, loose=False):
             env_all = dict(env, RAIL_TICKET=nn, RAIL_BASE=project.base_ref, RAIL_ENGINE=ENGINE)
             code, output, ms = run_shell(sensor["command"], there, env_all, configmod.timeout(project.config, "sensors"))
             ms_all += ms
+            ran.append({"id": sensor["id"], **({"folder": folder} if folder else {}), "ms": ms})
             if code in (sensor.get("ok_exit") or [0]):
                 continue
             shown = f"$ {sensor['command']}\n{tail(ANSI.sub('', output))}"
             if code is None:
-                return {"passed": False, "detail": f"{sensor['id']}: timeout", "output": shown, "ms": ms_all}
+                return {"passed": False, "detail": f"{sensor['id']}: timeout", "output": shown, "ms": ms_all, "ran": ran}
             if code not in (sensor.get("violations_exit") or [1]):
                 missing = could_not_run(code)
                 detail = f"{sensor['id']}: {missing or f'exit {code}, which the sensor does not declare'}"
-                return {"passed": False, "detail": detail, "ms": ms_all, "status": "could_not_run",
+                return {"passed": False, "detail": detail, "ms": ms_all, "ran": ran, "status": "could_not_run",
                         "output": shown if missing else f"{shown}\n\n{HELP}"}
             if added is None:
                 added = added_lines(project, ref, cwd)
@@ -270,13 +277,13 @@ def check(project, nn, ref, cwd, changed, loose=False):
                 # The exit code of violations and not one line that names a file: many tools exit 1 for a bad
                 # setting or a crash too, and that must not read as clean.
                 return {"passed": False, "detail": f"{sensor['id']}: exit {code} and no line of the form path:line: message",
-                        "ms": ms_all, "status": "could_not_run", "output": f"{shown}\n\n{UNREAD}"}
+                        "ms": ms_all, "ran": ran, "status": "could_not_run", "output": f"{shown}\n\n{UNREAD}"}
             if sensor.get("compare") == "base":
                 base, ms = at_base(project, sensor, ref, cwd, env_all)
                 ms_all += ms
                 if base is None:
                     return {"passed": False, "detail": f"{sensor['id']}: its command failed on the base branch",
-                            "ms": ms_all, "status": "could_not_run", "output": f"{shown}\n\n{HELP}"}
+                            "ms": ms_all, "ran": ran, "status": "could_not_run", "output": f"{shown}\n\n{HELP}"}
                 found = beyond(found, base)
             # A workspace's root and its member may both report a line: once is enough.
             kept += [(sensor, v) for v in new(project, found, None if sensor.get("compare") else added, cwd, held,
@@ -285,7 +292,7 @@ def check(project, nn, ref, cwd, changed, loose=False):
             excused += [{"sensor": sensor["id"], "path": path, "line": start, "message": message, "marker_line": at,
                          "marker": text} for path, start, end, message, at, text in held]
     if not kept:
-        return {"passed": True, "ms": ms_all, "excused": excused}
+        return {"passed": True, "ms": ms_all, "ran": ran, "excused": excused}
     ids = list(dict.fromkeys(sensor["id"] for sensor, _ in kept))
     lines = [f"{path}:{start}{'' if end == start else f'-{end}'}: {message}. Sensor {sensor['id']}"
              + (f": {sensor['fix']}" if sensor.get("fix") else "") for sensor, (path, start, end, message) in kept]
@@ -298,7 +305,7 @@ def check(project, nn, ref, cwd, changed, loose=False):
                  f" that line or the one above it: SENSOR({nn}): the reason. A run that did not write the change judges the reason"
                  f" before the review, and a reason that does not hold comes back to you.")
     return {"passed": False, "detail": f"{len(kept)} violations: {', '.join(ids)}", "output": "\n".join(lines),
-            "ms": ms_all, "excused": excused}
+            "ms": ms_all, "ran": ran, "excused": excused}
 
 
 def step(project, nn, ref, cwd, run, patch_id, changed):
@@ -309,6 +316,8 @@ def step(project, nn, ref, cwd, run, patch_id, changed):
         return True
     # What a SENSOR(NN) comment answered is kept with the step: the triage step asks about each (rail docs triage).
     more = {"excused": found["excused"]} if found.get("excused") else {}
+    # Which sensors ran and what each took: a pass says nothing else, and a runner keeps no journal but its log.
+    more["sensors"] = found["ran"]
     if found.get("status"):
         more["status"] = found["status"]
     return run.record("sensors", found["passed"], patch_id, found.get("detail"), found["ms"],

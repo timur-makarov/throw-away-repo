@@ -8,8 +8,8 @@ from .ticket import KINDS, TIERS, Ticket, highest, lint
 from .util import family, globs_overlap, match_any, minutes_since
 
 OPEN = ("implementing", "reviewing", "in-ci", "merge-ready")  # claimed and not finished
-SHIP_STEPS = ("rebase", "ticket-lint", "assumptions", "scope", "change", "rules", "migration", "size", "doc-lint", "verify",
-              "checks", "sensors", "product")
+SHIP_STEPS = ("rebase", "ticket-lint", "assumptions", "scope", "change", "rules", "migration", "size", "doc-lint",
+              "dependencies", "verify", "checks", "sensors", "product")
 
 
 def kind_paths(config):

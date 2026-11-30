@@ -21,6 +21,10 @@ coverage or the report could not be read, 127 when uv is missing.
   nothing, as a `noqa` hides nothing from the other sensors. What can't run under a test is left out: an
   `if TYPE_CHECKING:` block, a body that is only `...` (a protocol, an overload), and an `if __name__ ==
   "__main__":` block. A test that starts Python in a subprocess counts too (coverage's `patch = subprocess`).
+- **One hash seed.** The tests run with `PYTHONHASHSEED=0` unless the machine sets one: a test that walks a set
+  of strings runs one branch or another by the seed, and the same change would fail one time and pass the next.
+- **A tool's settings.** `docs/conf.py`, `noxfile.py` and `setup.py` are read by Sphinx, nox and setuptools and
+  imported by no test: their lines are not measured.
 - **Lines.** coverage lists a statement at its first line; a statement that did not run is reported on each of its
   lines, so an added line inside it counts. A file of the change that no test imports is measured all the same
   (`source` is the folders of the changed files), so each of its lines is reported.
@@ -51,8 +55,10 @@ from rail.util import globmatch  # noqa: E402
 # The coverage each Python takes: 7.11 dropped 3.9 and 7.7 dropped 3.8. Only the first was run here.
 COVERAGE = ["coverage==7.17.5; python_version >= '3.10'", "coverage==7.10.7; python_version == '3.9'",
             "coverage==7.6.1; python_version < '3.9'"]
+# A tool's own settings written as Python, which the tool reads and no test imports: Sphinx, nox, setuptools.
+TOOL_FILES = ["**/docs/conf.py", "**/doc/conf.py", "**/noxfile.py", "**/setup.py"]
 EXCLUDE = [
-    r"if (typing\.)?TYPE_CHECKING:",
+    r"if (\w+\.)?TYPE_CHECKING:",  # `typing.TYPE_CHECKING`, and under any name the module is imported as
     r"^\s*(((async )?def .*?)?\)(\s*->.*?)?:\s*)?\.\.\.\s*(#|$)",   # coverage's own, for a body of `...`
     r"^if __name__ == ['\"]__main__['\"]:",
 ]
@@ -117,7 +123,7 @@ def sources():
     """The changed Python files that tests could run: not a test file, not generated, not a stub, and not in a
     project of its own below this one (a member of a uv workspace), whose own tests the sensor runs there."""
     data = profile()
-    away = [*data.get("tests", []), *data.get("generated", [])]
+    away = [*data.get("tests", []), *data.get("generated", []), *TOOL_FILES]
     return [path for path in untested.changed([".py"])
             if not any(globmatch(g, path) for g in away) and not nested(path, data.get("manifests", []))]
 
@@ -246,6 +252,9 @@ def main():
     # The project's own settings for coverage and pytest-cov are not read.
     env = {k: v for k, v in os.environ.items() if not k.startswith(("COVERAGE_", "COV_CORE_"))}
     env.pop("VIRTUAL_ENV", None)  # uv warns when it differs from the project's environment
+    # A test that walks a set of strings runs one branch or another by the hash seed: with a seed of the run's own,
+    # the same change would fail one time and pass the next.
+    env.setdefault("PYTHONHASHSEED", "0")
     with tempfile.TemporaryDirectory(prefix="rail-untested-") as tmp:
         rc, out, status = settings(tmp, files), os.path.join(tmp, "coverage.json"), os.path.join(tmp, "status.json")
         command = [*base, "python", "-c", INSIDE, rc, out, status, *files]

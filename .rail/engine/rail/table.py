@@ -714,7 +714,9 @@ def _render_implement(x):
         lines += [f"Every Check: above already passed on the base branch before any work, so the contract can't tell done"
                   f" from not done. A new test in a file these checks already run does not change the contract. Add a Check:"
                   f" line that fails now and passes once the work is done, such as one that runs your new test by name: edit"
-                  f" the Done Contract in {x['ticket_file']}, then run rail amend {nn} \"why\".", ""]
+                  f" the Done Contract in {x['ticket_file']}, then run rail amend {nn} \"why\". When the ticket keeps"
+                  f" behaviour the same on purpose (a refactor), the checks that pass now are its contract: add no check"
+                  f" of the code's shape, such as one that a file exists.", ""]
     again = x.get("restarted")
     if again and again.get("type") == "stuck":
         # Not tested with a model run: the wording of this paragraph.

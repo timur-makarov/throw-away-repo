@@ -2169,6 +2169,8 @@ def cmd_work(project, args):
             checked = prechecked(project, nn) if rounds and worked["end"] == "done" else None
             if checked:
                 worked["checked"] = checked[0] or "pass"
+                if checked[4]:
+                    worked["checked_detail"] = checked[4]  # which sensor or check: the step's name does not say
         finally:
             work.record(project, nn, worked)  # whatever the checks did, the run and its cost are recorded
         detail = ", ".join(x for x in (worked["end"], f"{worked['turns']} turns" if "turns" in worked else "",
@@ -2185,7 +2187,7 @@ def cmd_work(project, args):
         mends, f = checked[0], facts[nn]
         result = dict(result, action=dict(result["action"], brief=work.mend_brief(nn, checked[0], checked[1], checked[3])))
     if checked:
-        step, _, why, _ = checked
+        step, _, why, _, _ = checked
         said = [f"{step} fails" if step else "", f"not the worker's to mend: {why}" if why else "",
                 f"after {mended} more {'run' if mended == 1 else 'runs'} of the worker" if mended else "",
                 f"{first} failed first" if first and not step else ""]
@@ -2200,7 +2202,8 @@ def cmd_work(project, args):
 def prechecked(project, nn):
     """After a worker's run, when `rail advance` would ship the ticket now: commit the work as advance does and run
     the ship's checks on it (steps.precheck). Returns (the step that failed or None, its output, why the failure is
-    not the worker's to mend or None, the files the fix step changed), or None when advance would not ship."""
+    not the worker's to mend or None, the files the fix step changed, the failed step's detail), or None when advance
+    would not ship."""
     tickets, facts = load(project)
     f = facts[nn]
     code, owner, _ = first_match(f)
@@ -2212,7 +2215,7 @@ def prechecked(project, nn):
         run = steps.Run(project, f.t)
         # [skip ci]: this commit may be pushed by a save before the ship, and the check that counts is the ship's.
         if not commit_work(project, f, run, f"{nn}: save work in progress [skip ci]"):
-            return run.failure[0], run.failure[1], None, []
+            return run.failure[0], run.failure[1], None, [], ""
         tickets, facts = load(project)
         return steps.precheck(project, facts[nn])
     finally:
@@ -2557,6 +2560,16 @@ def ci_setup(project, nn, head, changed, run):
     return not command or steps.run_command(project, project.root, nn, "setup", command, run)
 
 
+def ci_lookup(project, run, head, patch_id, revert=False):
+    """On a CI runner: the dependencies the pull request adds are looked up before setup, which installs them (rail
+    docs kinds). A ship looks them up before verify, and its setup ran at the claim, on the base branch's manifests.
+    False when the record refuses one or could not be read."""
+    from . import newdeps
+    run.new_dependencies = newdeps.added(project, head) if project.config["dependencies"]["lookup"] and not revert else []
+    run.looked_up = True  # steps.check does not ask again
+    return not run.new_dependencies or newdeps.step(project, run, patch_id, run.new_dependencies)
+
+
 def cmd_ci(project, args):
     """The `rail` check: the ship checks again, on the PR head. It writes nothing."""
     from .state import raised_tier
@@ -2578,7 +2591,7 @@ def cmd_ci(project, args):
     if text is None:
         # A PR with no ticket: the rail init PR, Dependabot, a person's own PR.
         tier, _ = raised_tier(project, changed)
-        if ci_setup(project, "", head, changed, run):
+        if ci_lookup(project, run, head, project.patch_id(head)) and ci_setup(project, "", head, changed, run):
             steps.verify(project, "", head, project.root, changed, run)
         brief = f"No ticket on branch {branch}. Its paths would make it {tier}."
         if not run.ok:  # the run's log is all a person has of this failure: no ticket's journal records it
@@ -2592,6 +2605,9 @@ def cmd_ci(project, args):
     if not run.record("shipped", bool(shipped), patch_id, None if shipped else "not shipped yet",
                       output="The ticket hasn't shipped this patch: run rail advance in its worktree."):
         return answer(nn, code="CI_FAIL", action={"kind": "rest", "brief": "not shipped yet"}, steps_=run.steps)
+    if not ci_lookup(project, run, head, patch_id, Ticket(text).get("kind") == "revert"):
+        return answer(nn, code="CI_FAIL", steps_=run.steps, action={
+            "kind": "rest", "brief": f"Failed at 'dependencies':\n{run.failure[1]}{tools.ci_note(project)}"})
     ci_setup(project, nn, head, changed, run)
     # A reviewer may have raised the tier after this ship.
     tier = highest(shipped[-1].get("tier", "AUTO"), *[e.get("to") for e in events if e.get("event") == "tier_raised"])
@@ -2654,8 +2670,16 @@ def render(result):
     if result["action"].get("model"):
         lines.append(f"model: {result['action']['model']}, effort {result['action']['effort']}")
     for s in result.get("steps", []):
+        said = [s["detail"]] if s.get("detail") else []
+        if s.get("tests"):
+            said.append(f"{s['tests'].get('ran')} tests ran, {s['tests'].get('skipped', 0)} skipped")
+        if s.get("sensors"):
+            said.append(f"{len(s['sensors'])} ran: " + ", ".join(
+                f"{x['id']}{'@' + x['folder'] if x.get('folder') else ''} {x['ms'] / 1000:.1f} s" for x in s["sensors"]))
+        if s.get("duration_ms") is not None:
+            said.append(f"{s['duration_ms'] / 1000:.1f} s")
         lines.append(f"  {s['step']}: {s['status']}" + (f", {s['result']}" if s.get("result") else "")
-                     + (f" ({s['detail']})" if s.get("detail") else ""))
+                     + (f" ({'; '.join(said)})" if said else ""))
     if result["action"].get("brief"):
         lines += ["", result["action"]["brief"]]
     for i, l in enumerate(result.get("leftovers") or []):
