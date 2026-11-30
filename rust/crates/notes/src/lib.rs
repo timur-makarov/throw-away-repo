@@ -59,6 +59,21 @@ impl Notes {
         }
     }
 
+    /// Gives note `number` a new title; notes are numbered from 1, in the order they were added.
+    pub fn rename(&mut self, number: usize, title: &str) -> Result<(), Error> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err(Error::NoTitle);
+        }
+        match number.checked_sub(1).and_then(|at| self.items.get_mut(at)) {
+            Some(note) => {
+                note.title = title.to_string();
+                Ok(())
+            }
+            None => Err(Error::NoSuchNote(number)),
+        }
+    }
+
     pub fn all(&self) -> &[Note] {
         &self.items
     }
