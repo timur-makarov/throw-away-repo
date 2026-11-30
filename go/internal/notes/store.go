@@ -68,3 +68,10 @@ func (s *Store) Rename(id int, title string) (bool, error) {
 	s.items[id-1].Title = title
 	return true, nil
 }
+
+// Count says how many notes there are.
+func (s *Store) Count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.items)
+}
