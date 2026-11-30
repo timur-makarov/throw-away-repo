@@ -1,9 +1,4 @@
 [package]
-autotests = false
 name = "notes"
 version.workspace = true
 edition.workspace = true
-
-[lib]
-test = false
-doctest = false
