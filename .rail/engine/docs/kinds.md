@@ -66,7 +66,8 @@ ticket too.
 - **What counts as added.** A name that the base branch's version of the manifest does not have, in
   `package.json` (npm), `pyproject.toml` and requirements files (PyPI), `go.mod` (Go) or `Cargo.toml`
   (crates.io). A new version of a name the base has is not looked up. A dependency that names a path, a git
-  repository, a URL or a workspace is not a registry's, and neither is a name that matches
+  repository, a URL or a workspace is not a registry's, and neither is the package name of a member of a
+  workspace in the repository, which the manager links whatever version is written, nor a name that matches
   `[dependencies] private`, for packages of a registry of your own.
 - **What is asked.** The record at `[dependencies] record`, by default deps.dev, a public record of the
   registries: whether the package exists, when its first version was published, and for the version the

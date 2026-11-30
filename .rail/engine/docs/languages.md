@@ -79,7 +79,10 @@ The other managers of a profile run the same parts through their own runner. How
   jest, mocha and `bun test`. `go test` prints one line for a package and no count, so the Go profile runs it
   through a script of Rail's that prints what `go test` prints and ends with `Go tests: N passed, N failed, N
   skipped.` A `verify` that passes with no test run fails, and fewer tests than the base branch ran raise a
-  question (`rail docs triage`). A runner with another summary is not counted.
+  question (`rail docs triage`). A runner with another summary is not counted. Three outputs with no summary
+  are a count of none: vitest's and jest's `No test files found, exiting with code 0`, which a
+  `passWithNoTests` setting allows, and a `cargo test` that builds and runs no target, as for a package whose
+  targets are all set `test = false`.
 - Every command the engine runs has `RAIL_ENGINE`, the folder of Rail's engine, in its environment, beside
   `RAIL_BASE` and `RAIL_TICKET`.
 - Each command runs in the project's folder, so no command names it.

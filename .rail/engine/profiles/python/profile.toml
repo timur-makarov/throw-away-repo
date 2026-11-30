@@ -95,7 +95,6 @@ why = "the Python profile: a type checker silenced, or a test skipped or expecte
 #
 # python-lint: every ruff rule less those engine/sensors/ruff-report.toml leaves out, with `--ignore-noqa` so a
 # `# noqa` hides nothing, for the Python version the project declares. The security rules are off in test files.
-# Not tested with a model run: the fix line.
 [[sensors]]
 id = "python-lint"
 command = 'python3 "$RAIL_ENGINE/sensors/ruff_check.py"'
@@ -105,7 +104,6 @@ fix = "Change the code so that the rule no longer applies; `ruff rule CODE` expl
 # python-types: basedpyright in its `all` mode less the rules engine/sensors/basedpyright.json turns off, with
 # `# type: ignore` hiding nothing, and the imports resolved from the project's environment, which its `setup`
 # made. A `# pyright:` comment that turns a rule or a file down is a finding of its own.
-# Not tested with a model run: the fix line.
 [[sensors]]
 id = "python-types"
 command = 'python3 "$RAIL_ENGINE/sensors/basedpyright_check.py"'
@@ -117,7 +115,6 @@ fix = "Make every type known: annotate what has none, narrow a value with isinst
 # sensor off in every language.
 # Test files are left out, as Semgrep's own list of what to skip leaves them out: a rule on how a temporary file is
 # made, or on a password written in the code, says nothing of a test.
-# Not tested with a model run: the fix line.
 [[sensors]]
 id = "python-semgrep"
 command = 'python3 "$RAIL_ENGINE/sensors/semgrep_scan.py" python'
@@ -128,7 +125,6 @@ fix = "Do what the rule's message asks."
 # An import of a package the project does not declare, or declares for development only, or has only because
 # another package needs it (rail docs sensors): deptry, run with the Python of the project's environment. A test
 # file's imports fail nothing: the test runner is often on the machine and in no manifest.
-# Not tested with a model run: the fix line.
 [[sensors]]
 id = "python-undeclared"
 command = 'python3 "$RAIL_ENGINE/sensors/deptry_check.py"'
@@ -139,7 +135,6 @@ fix = "Declare the package in the project's manifest with its package manager (u
 # Code a change leaves with nothing referring to it (rail docs sensors): vulture's findings, less every name that
 # is written anywhere else in the repository. It compares with the base, so what was unused before fails nothing,
 # and code made dead by removing its last caller does. A test file's helpers fail nothing.
-# Not tested with a model run: the fix line.
 [[sensors]]
 id = "python-dead"
 command = 'python3 "$RAIL_ENGINE/sensors/dead_python.py"'
@@ -152,7 +147,6 @@ fix = "Remove it, or call it from the code this ticket changes."
 # which uv lays over the project's environment for the run alone, with Rail's settings and none of the project's,
 # so a `# pragma: no cover` hides nothing. A line counts as run when any part of it ran; a file no test imports is
 # reported line by line. A test file's lines fail nothing.
-# Not tested with a model run: the fix line.
 [[sensors]]
 id = "python-untested"
 command = 'python3 "$RAIL_ENGINE/sensors/untested_python.py"'

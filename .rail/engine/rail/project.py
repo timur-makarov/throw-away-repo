@@ -167,8 +167,9 @@ class Project:
         layouts = [self.layout(ref) for ref in dict.fromkeys([self.base_ref, here, *refs]) if ref and gitx.rev(ref, self.root)]
         found = layout.extras([*layouts, self.layout()])
         # The projects of those trees taken together, each once: whose file a changed file is (sensors.due).
+        self.layouts_in_force = [*layouts, self.layout()]
         self.projects_in_force = list({(p["name"], p["folder"], tuple(p["paths"])): p
-                                       for tree in [*layouts, self.layout()] for p in tree.projects}.values())
+                                       for tree in self.layouts_in_force for p in tree.projects}.values())
 
         def joined(own, more):
             return own + [item for item in more if item not in own]

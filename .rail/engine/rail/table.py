@@ -651,7 +651,9 @@ def _render_step_failed(x):
         from . import sensors
         # A sensor that ended with an exit it doesn't declare crashed or is set up wrongly: no tool is missing.
         crashed = e.get("step") == "sensors" and "could not run (" not in (e.get("detail") or "")
-        told = MISSING_HELP if not crashed else "" if sensors.HELP in output else sensors.HELP
+        unread = "no line of the form" in (e.get("detail") or "")
+        said = sensors.HELP in output or sensors.UNREAD in output
+        told = MISSING_HELP if not crashed else "" if said else sensors.UNREAD if unread else sensors.HELP
         return (f"The last ship of ticket {nn} could not run '{e.get('step')}': {e.get('detail', '')}{end}"
                 f"{told} Then run: rail advance {nn}".replace("\n\n Then", "\n\nThen")
                 + (f"\n{NOT_COUNTED}" if e.get("counted") is False else "")
