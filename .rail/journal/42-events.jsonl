@@ -1,0 +1,2 @@
+{"v":1,"at":"2026-11-30T14:00:41Z","ticket":"42","event":"requested","via":"add","channel":"session","grilled":false,"assumed":0}
+{"v":1,"at":"2026-11-30T14:00:41Z","ticket":"42","event":"accepted","by":"engine","via":"lint","tier":"AUTO","contract":"52438c19ad51","done":"fbb4551a5ebc","scope_paths":["go/go.mod","go/go.sum","go/internal/**"],"kinds":[]}
