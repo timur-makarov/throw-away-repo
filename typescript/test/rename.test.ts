@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { Dispatcher } from "undici-types";
-
 import { Notes } from "../src/notes.ts";
 
 test("a note gets its new title, trimmed", () => {
@@ -20,9 +18,4 @@ test("an empty title is refused", () => {
 
 test("there is no note to rename", () => {
   assert.equal(new Notes().rename(3, "send it"), false);
-});
-
-test("a method name is kept as it is given", () => {
-  const method: Dispatcher.HttpMethod = "GET";
-  assert.equal(method, "GET");
 });
