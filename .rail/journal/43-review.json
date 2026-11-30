@@ -13,6 +13,18 @@
       "cost_usd": 0.01,
       "summary": "Read the diff and the ticket.",
       "findings": []
+    },
+    {
+      "run": 2,
+      "role": "review",
+      "patch_id": "f3de15dd1368181c059c113421a7cddff157683b",
+      "head": "efeded47bfa7",
+      "tier": "AUTO",
+      "at": "2026-11-30T14:22:21Z",
+      "model": "claude-opus-5-5",
+      "cost_usd": 0.01,
+      "summary": "Read the diff and the ticket.",
+      "findings": []
     }
   ]
 }
