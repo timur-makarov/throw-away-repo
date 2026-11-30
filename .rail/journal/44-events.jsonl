@@ -5,3 +5,4 @@
 {"v":1,"at":"2026-11-30T14:49:29Z","ticket":"44","event":"step","step":"setup:rust/crates/notes","status":"ran","result":"pass","detail":"exit 0","duration_ms":262}
 {"v":1,"at":"2026-11-30T14:49:29Z","ticket":"44","event":"step","step":"setup:rust/crates/notes-cli","status":"ran","result":"pass","detail":"exit 0","duration_ms":85}
 {"v":1,"at":"2026-11-30T14:49:29Z","ticket":"44","event":"step","step":"setup:tools/report","status":"ran","result":"pass","detail":"exit 0","duration_ms":83}
+{"v":1,"at":"2026-11-30T14:49:31Z","ticket":"44","event":"base_checks","base":"b5955420dcc8","checks":[{"command":"cd rust && cargo test --locked -p notes --test open","result":"red"}]}
