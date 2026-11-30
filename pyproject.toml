@@ -3,7 +3,9 @@ name = "notes"
 version = "0.1.0"
 description = "A notes API over HTTP with a SQLite store."
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "humanize>=4.17.0",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
