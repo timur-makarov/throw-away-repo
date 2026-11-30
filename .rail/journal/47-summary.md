@@ -1,6 +1,6 @@
 # Sweep 47
 
-Since 31ccddcd679c: 27 tickets merged; 10 commits merged without a review.
+Since 31ccddcd679c: 28 tickets merged; 11 commits merged without a review.
 
 ## Free part
 - doc-lint: clean
