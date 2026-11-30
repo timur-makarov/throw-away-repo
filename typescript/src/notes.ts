@@ -1,3 +1,5 @@
+import invariant from "tiny-invariant";
+
 type Note = { id: number; title: string; done: boolean };
 
 export class Notes {
@@ -11,6 +13,12 @@ export class Notes {
     const note: Note = { id: this.items.length + 1, title, done: false };
     this.items.push(note);
     return note;
+  }
+
+  title(id: number): string {
+    const note = this.items.find((item) => item.id === id);
+    invariant(note, `there is no note ${id}`);
+    return note.title;
   }
 
   all(): Note[] {
