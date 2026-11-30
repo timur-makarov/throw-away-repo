@@ -1,7 +1,14 @@
 [package]
+autotests = false
 name = "notes-cli"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
 notes = { path = "../notes" }
+
+[[bin]]
+name = "notes-cli"
+path = "src/main.rs"
+test = false
+doctest = false
