@@ -122,7 +122,13 @@
       "allowedDomains": [
         "api.anthropic.com",
         "pypi.org",
-        "files.pythonhosted.org"
+        "files.pythonhosted.org",
+        "proxy.golang.org",
+        "sum.golang.org",
+        "index.crates.io",
+        "static.crates.io",
+        "registry.npmjs.org",
+        "registry.yarnpkg.com"
       ]
     }
   }
