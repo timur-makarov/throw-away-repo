@@ -126,14 +126,16 @@ also takes in issues labelled `rail`, and every command that meets a wait labels
 ## What advance does
 
 In the ticket's worktree, `advance` commits your in-scope changes and ships: it rebases onto a moved base,
-then runs ticket lint, the ASSUMED rows, scope, structure rules, the migration fields, size, doc-lint,
+then runs ticket lint, the ASSUMED rows, scope, structure rules, the migration fields, size, doc-lint, the
+lookup of each dependency the change adds (`rail docs kinds`),
 `verify` (each project's that the change reaches, as a step `verify:NAME`, then `[commands] verify`; `rail docs
 languages`), each `Check:` line, the sensors the change touches (`rail docs sensors`), and, when the change
 reaches a surface of the product, the product step: it starts the product, drives each such surface and stops
 it (`rail docs product`). When all pass and the
 change edits test files the base branch has, it runs `verify` and the `Check:` lines once more with the base's
-version of those files, and then has a fresh run answer each question that or another fact of the patch raises
-(`rail docs triage`). Then it runs the review, unless every changed file is in
+version of those files; when it adds or edits test files and touches other files, it runs them with the base's
+version of those other files. Then it has a fresh run answer each question that these or another fact of the
+patch raise (`rail docs triage`). Then it runs the review, unless every changed file is in
 `[review] skip_paths` (see [review](review.md)).
 
 **Over the size cap, a split is offered.** When an AUTO ticket's change is over `[size] cap` and no file on a

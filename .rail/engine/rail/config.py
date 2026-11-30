@@ -48,6 +48,8 @@ DEFAULTS = {
     "stats": {"held_days": 14},
     "map": {"depth": 1, "ignore": []},
     "tests": {"paths": []},
+    # The lookup of a dependency a change adds (rail docs kinds).
+    "dependencies": {"lookup": True, "cooldown_days": 7, "record": "https://api.deps.dev", "private": []},
     # A page whose text the brief carries when its situation applies. The pages come with the seed config only: a
     # project whose config has no [guides] table gets no guide.
     "guides": {key: "" for key in ("start", "stuck", "findings", "conflict", "contract", "split", "setup")},

@@ -27,7 +27,7 @@ verify = [
   { part = "format", tool = "golangci-lint", run = "golangci-lint fmt --no-config -E gofumpt --diff ./..." },
   { part = "lint", tool = "go", run = "go vet ./..." },
   { part = "lint", tool = "golangci-lint", run = "golangci-lint run --allow-parallel-runners" },
-  { part = "tests", tool = "go", run = "go test -race ./..." },
+  { part = "tests", tool = "go", run = 'python3 "$RAIL_ENGINE/sensors/go_tests.py" -race ./...' },
   { part = "audit", tool = "govulncheck", run = "govulncheck ./..." },
 ]
 fix = [
@@ -77,3 +77,15 @@ command = 'found=$(deadcode -test ./...) || exit 2; test -z "$found" || { echo "
 tools = ["deadcode"]
 compare = "base"
 fix = "Remove it, or call it from the code or a test this ticket changes."
+
+# The lines a change adds that no test ran (rail docs sensors): the module's tests run once more with coverage on,
+# `go test -coverpkg=./...`, so a line run by any package's test counts, and a new file or package no test loads is
+# reported line by line. Comments, blank lines and lone closing braces inside a block are no code, and a main
+# package's `func main` is passed over, as no test can call it. Tests that fail under coverage are no clean result.
+# Not tested with a model run: the fix line.
+[[sensors]]
+id = "go-untested"
+command = 'python3 "$RAIL_ENGINE/sensors/untested_go.py"'
+tools = ["go"]
+tests = false
+fix = "Write a test that runs the line, or delete the line if nothing can reach it."

@@ -55,6 +55,40 @@ tier (`rail docs loop`).
   makes it PERSON (`rail docs review`). When it names a kind on a file that no path of that kind matches, the
   next sweep lists the file, so that a ticket adds its path (`rail docs sweep`).
 
+## A new dependency is looked up
+
+A model sometimes names a package that does not exist, and a name that does not exist can be registered by
+someone who waited for it. So when a change adds a dependency to a manifest, the step `dependencies` looks it
+up before `verify`, which may install it. It runs at ship and in CI, and only for such a change.
+
+- **What counts as added.** A name that the base branch's version of the manifest does not have, in
+  `package.json` (npm), `pyproject.toml` and requirements files (PyPI), `go.mod` (Go) or `Cargo.toml`
+  (crates.io). A new version of a name the base has is not looked up. A dependency that names a path, a git
+  repository, a URL or a workspace is not a registry's, and neither is a name that matches
+  `[dependencies] private`, for packages of a registry of your own.
+- **What is asked.** The record at `[dependencies] record`, by default deps.dev, a public record of the
+  registries: whether the package exists, when its first version was published, and for the version the
+  lockfile newly holds (or the manifest pins), when that was published and under which licence.
+- **What fails the step.** The record has no package of that name; it has the package and not that version;
+  the package was first published, or the version was published, fewer than `[dependencies] cooldown_days`
+  days ago (7; 0 keeps only the first two). A new package is refused for some days because that is when a
+  malicious upload is found and taken down.
+- **A record out of reach** is `could_not_run`: nothing was checked, the step fails, and it costs no attempt
+  (`rail docs retries`). `[dependencies] lookup = false` switches the lookup off for a machine that cannot
+  reach it.
+- **What passes** is on the pull request, under Risk: each new dependency with its registry, the dates and
+  the licence. A new dependency is the kind `licence`, so where `[kinds] licence` names the manifests a person
+  merges it and reads those lines.
+
+```toml
+[dependencies]
+cooldown_days = 7
+private = ["@acme/*"]
+```
+
+The package managers have a cooldown setting of their own, which also holds for what a dependency brings
+with it: Rail does not write it (`proposals/features.md` in Rail's own repository).
+
 The `accepted` event records the ticket's kinds: its `person_reason`'s, in the order written, and those its
 scope's paths reach (`rail docs journal`).
 

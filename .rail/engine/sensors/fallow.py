@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Rail's typescript-deps sensor (rail docs sensors): the dead exports and types, unused dependencies and import
-cycles that a change introduces. fallow compares the change with the base itself (`audit --base`, gate new-only),
-so a finding on a line the change did not touch counts: an export left with no importer when the change removed
-its last import, or the file a cycle the change closes starts from.
+"""Rail's typescript-deps sensor (rail docs sensors): the dead exports and types, unused dependencies, imports of a
+package no package.json declares, and import cycles that a change introduces. fallow compares the change with the
+base itself (`audit --base`, gate new-only), so a finding on a line the change did not touch counts: an export
+left with no importer when the change removed its last import, or the file a cycle the change closes starts from.
 
 fallow reads Rail's settings (fallow.json) and none of the project's: with -c it loads no config file of the
 project. Its cache goes outside the repository, one per repository and workspace. It needs the project's
@@ -35,6 +35,7 @@ WORDS = {
     "unused_dev_dependencies": "devDependency {name} is used nowhere",
     "unused_optional_dependencies": "optionalDependency {name} is imported nowhere",
     "circular_dependencies": "import cycle: {name}",
+    "unlisted_dependencies": "package {name} is imported and no package.json declares it",
 }
 
 
@@ -88,6 +89,12 @@ def lines(report, root):
     for kind, words in WORDS.items():
         for item in (report.get("dead_code") or {}).get(kind) or []:
             if not item.get("introduced") or (name and item.get("package_name") == name):
+                continue
+            if kind == "unlisted_dependencies":
+                # One finding for each import of the package, where the import is.
+                for place in item.get("imported_from") or []:
+                    found.append(f"{place.get('path') or 'package.json'}:{place.get('line') or 1}:"
+                                 f" {words.format(name=item.get('package_name') or '')} (fallow unlisted-dependencies)")
                 continue
             if kind == "circular_dependencies":
                 files = item.get("files") or []

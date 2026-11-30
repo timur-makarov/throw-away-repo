@@ -123,7 +123,8 @@ tests = false
 fix = "Make the code type-check under the stricter options: check for undefined where an index or an optional value may be missing, and remove what is unused."
 
 # typescript-deps: fallow of Rail's list. An export, a type or a file the change leaves with no importer, a
-# dependency it adds and never imports, an import cycle it closes. fallow compares with the base itself, so a
+# dependency it adds and never imports, a package it imports that no package.json declares, an import cycle it
+# closes. fallow compares with the base itself, so a
 # finding counts on a line the change did not touch: an export whose last import the change removed. A member of a
 # workspace is read with the whole workspace, and each project keeps the findings in its own files.
 [[sensors]]
@@ -133,7 +134,7 @@ tools = ["fallow"]
 compare = "tool"
 relative_to = "workspace"                                  # a member is read with its whole workspace
 # Not tested with a model run: the fix line.
-fix = "Remove the export, the file or the dependency nobody uses, or the export keyword the module alone needs; break a cycle by moving what both modules share into a third."
+fix = "Remove the export, the file or the dependency nobody uses, or the export keyword the module alone needs; declare a package the code imports with the package manager, after seeing that it exists under that name; break a cycle by moving what both modules share into a third."
 
 # Semgrep, with Semgrep's own rules for TypeScript and JavaScript, on the files a change touches (rail docs
 # sensors). The rules are fetched at the commit Rail's list names and are in no repository;
@@ -144,3 +145,16 @@ id = "typescript-semgrep"
 command = 'python3 "$RAIL_ENGINE/sensors/semgrep_scan.py" typescript javascript'
 tools = ["semgrep", "semgrep-rules"]
 fix = "Do what the rule's message asks."
+
+# typescript-untested: the lines a change adds that no test ran. The project's `test` script runs once with coverage
+# on: the runner's own, in lcov, for vitest (which needs @vitest/coverage-v8 in the project), jest and bun test; for
+# any other runner in Node (node --test among them) the block ranges Node writes under NODE_V8_COVERAGE, placed on
+# the lines through Node's own type stripping or the source map Node keeps. A line with only types, comments or
+# closing brackets is never reported, and a changed file no test loads is. A test that passes without running the
+# new code says nothing about it.
+[[sensors]]
+id = "typescript-untested"
+command = 'python3 "$RAIL_ENGINE/sensors/untested_typescript.py"'
+tests = false
+# Not tested with a model run: the fix line.
+fix = "Write a test that runs the line, or delete the line if nothing can reach it."

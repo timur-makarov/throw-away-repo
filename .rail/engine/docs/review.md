@@ -62,8 +62,9 @@ triage question `sensor-exempt` has already asked a fresh run whether each reaso
 and of the security seat lists them under "Changes to what checks this change": each changed file that matches
 `[tests] paths`, with whether the base branch had it; each changed `REVIEW.md` (the guidance in the brief is
 the base's, so the reviewer of the ticket that changes it is the one who sees the change); what the checks did
-with the base's version of the edited tests (the `base_tests` event); and how the triage step's `old-test`
-question was answered (`rail docs triage`). These go to the reviewer and not to a person's "Read these" list: a
+with the base's version of the edited tests (the `base_tests` event); what they did with the change's tests
+and the base's version of the other files (the `new_tests` event); and how the triage step's `old-test` and
+`new-test` questions were answered (`rail docs triage`). These go to the reviewer and not to a person's "Read these" list: a
 changed test can be undone. The section's wording has not been tested with a model run.
 
 **When the checks can't show the work.** When every `Check:` line already passed on the base branch before
