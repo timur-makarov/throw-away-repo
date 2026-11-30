@@ -1,3 +1,4 @@
+import escapeStringRegexp from "escape-string-regexp";
 import invariant from "tiny-invariant";
 
 type Note = { id: number; title: string; done: boolean };
@@ -32,6 +33,11 @@ export class Notes {
     }
     note.title = title;
     return true;
+  }
+
+  find(word: string): Note[] {
+    const pattern = new RegExp(`\\b${escapeStringRegexp(word)}\\b`, "i");
+    return this.items.filter((note) => pattern.test(note.title)).map((note) => ({ ...note }));
   }
 
   all(): Note[] {
