@@ -108,6 +108,11 @@ impl Notes {
         }
     }
 
+    /// How many notes are done.
+    pub fn done_count(&self) -> usize {
+        self.items.iter().filter(|note| note.done).count()
+    }
+
     pub fn all(&self) -> &[Note] {
         &self.items
     }
