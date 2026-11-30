@@ -1,0 +1,18 @@
+{
+  "schema": "review/v1",
+  "ticket": "54",
+  "runs": [
+    {
+      "run": 1,
+      "role": "review",
+      "patch_id": "770e5bac83c4c83706354f77bd8d4ad48bb1e132",
+      "head": "28462fda5712",
+      "tier": "AUTO",
+      "at": "2026-11-30T16:08:41Z",
+      "model": "claude-opus-5-5",
+      "cost_usd": 0.01,
+      "summary": "Read the diff and the ticket.",
+      "findings": []
+    }
+  ]
+}
