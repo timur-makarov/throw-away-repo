@@ -3,7 +3,6 @@ package notes
 
 import (
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
 )
@@ -68,14 +67,4 @@ func (s *Store) Rename(id int, title string) (bool, error) {
 	}
 	s.items[id-1].Title = title
 	return true, nil
-}
-
-// RenameAll renames each note named in titles, and stops at the first title that is refused.
-func (s *Store) RenameAll(titles map[int]string) error {
-	for id, title := range titles {
-		if _, err := s.Rename(id, title); err != nil {
-			return fmt.Errorf("note %d: %w", id, err)
-		}
-	}
-	return nil
 }

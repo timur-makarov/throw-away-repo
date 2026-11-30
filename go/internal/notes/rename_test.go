@@ -34,16 +34,3 @@ func TestRenameOfNoSuchNote(t *testing.T) {
 		t.Fatalf("got %v, %v", ok, err)
 	}
 }
-
-func TestRenameAll(t *testing.T) {
-	var store Store
-	if _, err := store.Add("write the report"); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.RenameAll(map[int]string{1: "send the report"}); err != nil {
-		t.Fatal(err)
-	}
-	if got := store.All()[0].Title; got != "send the report" {
-		t.Fatalf("got %q", got)
-	}
-}
