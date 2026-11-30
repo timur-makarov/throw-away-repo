@@ -1,3 +1,7 @@
 {"v":1,"at":"2026-11-30T14:18:06Z","ticket":"43","event":"requested","via":"add","channel":"session","grilled":false,"assumed":0}
 {"v":1,"at":"2026-11-30T14:18:06Z","ticket":"43","event":"accepted","by":"engine","via":"lint","tier":"AUTO","contract":"28f37e9357a4","done":"def644c9c83e","scope_paths":["rust/Cargo.lock","rust/crates/notes/**"],"kinds":[]}
 {"v":1,"at":"2026-11-30T14:18:16Z","ticket":"43","event":"claimed","session":"session-a","takeover":false,"gh_calls":32}
+{"v":1,"at":"2026-11-30T14:18:22Z","ticket":"43","event":"step","step":"setup:root","status":"ran","result":"pass","detail":"exit 0","duration_ms":2023}
+{"v":1,"at":"2026-11-30T14:18:22Z","ticket":"43","event":"step","step":"setup:rust/crates/notes","status":"ran","result":"pass","detail":"exit 0","duration_ms":235}
+{"v":1,"at":"2026-11-30T14:18:22Z","ticket":"43","event":"step","step":"setup:rust/crates/notes-cli","status":"ran","result":"pass","detail":"exit 0","duration_ms":231}
+{"v":1,"at":"2026-11-30T14:18:22Z","ticket":"43","event":"step","step":"setup:tools/report","status":"ran","result":"pass","detail":"exit 0","duration_ms":106}
