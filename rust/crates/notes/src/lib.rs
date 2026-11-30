@@ -113,6 +113,11 @@ impl Notes {
         self.items.iter().filter(|note| note.done).count()
     }
 
+    /// The title of the note added last.
+    pub fn last_title(&self) -> Option<&str> {
+        self.items.last().map(|note| note.title.as_str())
+    }
+
     pub fn all(&self) -> &[Note] {
         &self.items
     }
