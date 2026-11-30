@@ -10,6 +10,9 @@ import (
 // ErrNoTitle is what Add answers for an empty title.
 var ErrNoTitle = errors.New("a note needs a title")
 
+// ErrLongTitle is what Add answers for a title over 200 bytes.
+var ErrLongTitle = errors.New("a title is at most 200 bytes")
+
 // Note is one note; IDs start at 1 and follow the order of adding.
 type Note struct {
 	ID    int    `json:"id"`
@@ -28,6 +31,9 @@ func (s *Store) Add(title string) (Note, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
 		return Note{}, ErrNoTitle
+	}
+	if len(title) > 200 {
+		return Note{}, ErrLongTitle
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
