@@ -423,8 +423,9 @@ before any setup ran. Also refused: an import of an undeclared package in Python
 inside the cooldown, and a `verify` that ran no test in Python and Go. Passed where they should: a real
 dependency in each language, Go's bare `return err`, a Rust `}` after a `return`, a helper in a TypeScript
 `test/` folder, an MD5 call in a Python test file. A project that tests with vitest and holds no coverage
-provider had an untested line caught with the provider Rail lends. Five faults showed only there and are
-mended: a workspace's lockfile below a project at the root ran that project's checks and sensors; an npm
+provider had an untested line caught with the provider Rail lends. Six faults showed only there and are
+mended, and five of the mends were then seen on the runners: a workspace's lockfile below a project at the root
+ran that project's checks and sensors, and so did the files of a project the change adds; an npm
 project's `verify` found no oxlint on a machine with only Rail's; a workspace member named by its package
 name was looked up on npm; fallow named a member's file from the wrong folder; and vitest and cargo passed
 `verify` with no test run. Each job spent 35 to 85 seconds installing all of Rail's tools, whatever the change
