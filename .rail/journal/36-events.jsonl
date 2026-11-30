@@ -22,3 +22,4 @@
 {"v":1,"at":"2026-11-30T11:19:53Z","ticket":"36","event":"shipped","patch_id":"50f02801c25a1ab81dcb2baae6ace64d7eea2b34","head":"1f37cb4f5c29","tier":"AUTO","size":20,"gh_calls":2}
 {"v":1,"at":"2026-11-30T11:19:58Z","ticket":"36","event":"step","step":"review","status":"ran","result":"pass","patch_id":"50f02801c25a1ab81dcb2baae6ace64d7eea2b34","detail":"run 1: 0 blocking, 0 findings","duration_ms":48,"cost_usd":0.01,"gh_calls":5}
 {"v":1,"at":"2026-11-30T11:22:47Z","ticket":"36","event":"shipped","patch_id":"","head":"106783552a3f","tier":"AUTO","size":20,"gh_calls":2}
+{"v":1,"at":"2026-11-30T11:24:08Z","ticket":"36","event":"shipped","patch_id":"165e6a57409af55de69bb3c51452c74deffc98b4","head":"68a8052e2161","tier":"AUTO","size":20,"gh_calls":2}
