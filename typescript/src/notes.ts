@@ -42,6 +42,10 @@ export class Notes {
     return this.items.filter((note) => note.done).length;
   }
 
+  firstTitle(): string | undefined {
+    return this.items[0]?.title;
+  }
+
   all(): Note[] {
     return this.items.map((note) => ({ ...note }));
   }
