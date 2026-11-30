@@ -53,3 +53,18 @@ func (s *Store) Finish(id int) bool {
 	s.items[id-1].Done = true
 	return true
 }
+
+// Rename gives note id a new title and reports whether there is a note with that ID.
+func (s *Store) Rename(id int, title string) (bool, error) {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return false, ErrNoTitle
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if id < 1 || id > len(s.items) {
+		return false, nil
+	}
+	s.items[id-1].Title = title
+	return true, nil
+}
