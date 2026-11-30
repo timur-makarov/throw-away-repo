@@ -13,3 +13,10 @@
 {"v":1,"at":"2026-11-30T15:40:35Z","ticket":"49","event":"step","step":"rules","status":"ran","result":"pass","patch_id":"450784b30fa1a76c7ed6e403d1ddb220745ecbaa"}
 {"v":1,"at":"2026-11-30T15:40:35Z","ticket":"49","event":"step","step":"size","status":"ran","result":"pass","patch_id":"450784b30fa1a76c7ed6e403d1ddb220745ecbaa","detail":"size 53/600"}
 {"v":1,"at":"2026-11-30T15:40:35Z","ticket":"49","event":"step","step":"doc-lint","status":"ran","result":"fail","patch_id":"450784b30fa1a76c7ed6e403d1ddb220745ecbaa","detail":"1 problems","signature":"doc-lint:a4691cdffc9e","gh_calls":2}
+{"v":1,"at":"2026-11-30T15:42:13Z","ticket":"49","event":"step","step":"ticket-lint","status":"ran","result":"pass","patch_id":"450784b30fa1a76c7ed6e403d1ddb220745ecbaa"}
+{"v":1,"at":"2026-11-30T15:42:13Z","ticket":"49","event":"step","step":"assumptions","status":"ran","result":"pass","patch_id":"450784b30fa1a76c7ed6e403d1ddb220745ecbaa"}
+{"v":1,"at":"2026-11-30T15:42:13Z","ticket":"49","event":"step","step":"scope","status":"ran","result":"pass","patch_id":"450784b30fa1a76c7ed6e403d1ddb220745ecbaa"}
+{"v":1,"at":"2026-11-30T15:42:13Z","ticket":"49","event":"step","step":"rules","status":"ran","result":"pass","patch_id":"450784b30fa1a76c7ed6e403d1ddb220745ecbaa"}
+{"v":1,"at":"2026-11-30T15:42:13Z","ticket":"49","event":"step","step":"size","status":"ran","result":"pass","patch_id":"450784b30fa1a76c7ed6e403d1ddb220745ecbaa","detail":"size 53/600"}
+{"v":1,"at":"2026-11-30T15:42:13Z","ticket":"49","event":"step","step":"doc-lint","status":"ran","result":"pass","patch_id":"450784b30fa1a76c7ed6e403d1ddb220745ecbaa"}
+{"v":1,"at":"2026-11-30T15:42:13Z","ticket":"49","event":"step","step":"dependencies","status":"ran","result":"fail","patch_id":"450784b30fa1a76c7ed6e403d1ddb220745ecbaa","detail":"1 of 1 refused","signature":"dependencies:f12a23664883","dependencies":[{"system":"npm","name":"notes-zq7-core","manifest":"web/packages/report/package.json","version":"0.1.0","exists":false}],"gh_calls":3}
