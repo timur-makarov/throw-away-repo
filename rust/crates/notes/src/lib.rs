@@ -37,6 +37,7 @@ pub struct Notes {
 
 impl Notes {
     pub fn add(&mut self, title: &str) -> Result<usize, Error> {
+        let title = title.trim();
         if title.is_empty() {
             return Err(Error::NoTitle);
         }
