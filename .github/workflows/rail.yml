@@ -22,6 +22,19 @@ jobs:
           #   PAY_TEST_KEY: ${{ secrets.PAY_TEST_KEY }}
           # A ticket branch runs its own copy of this file, so pass test and dev keys only and never every secret at
           # once (rail docs tools). rail doctor checks these lines.
+      # A measurement on this branch only: what the rust-untested sensor's instrumented build costs on a runner.
+      - name: time the Rust tests and the rust-untested sensor
+        if: always()
+        working-directory: rust/crates/notes
+        env:
+          RAIL_BASE: origin/main
+          RAIL_ENGINE: ${{ github.workspace }}/.rail/engine
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          echo "== cargo test, after rail ci built it"; time cargo test --locked -p notes -q
+          echo "== the sensor, first run"; time python3 "$RAIL_ENGINE/sensors/untested_rust.py"; echo "exit $?"
+          echo "== the sensor, second run"; time python3 "$RAIL_ENGINE/sensors/untested_rust.py"; echo "exit $?"
+          du -sh ../../target/debug ../../target/rail-untested 2>/dev/null || du -sh target/* 2>/dev/null || true
       # What the product step's driving checks saw, screenshots and traces among them (rail docs product).
       - name: keep the evidence
         if: always()

@@ -36,6 +36,7 @@ pub struct Notes {
 }
 
 impl Notes {
+    /// Adds a note with this title, trimmed, and returns its number.
     pub fn add(&mut self, title: &str) -> Result<usize, Error> {
         let title = title.trim();
         if title.is_empty() {
