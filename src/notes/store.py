@@ -29,6 +29,14 @@ class Store:
             raise RuntimeError("the insert gave the note no id")
         return {"id": row.lastrowid, "title": title, "done": False}
 
+    def rename(self, note_id: int, title: str) -> bool:
+        title = title.strip()
+        if not title:
+            raise ValueError("a note needs a title")
+        with self.db:
+            changed = self.db.execute("UPDATE notes SET title = ? WHERE id = ?", (title, note_id))
+        return changed.rowcount == 1
+
     def all(self) -> list[Note]:
         rows = self.db.execute("SELECT id, title, done FROM notes ORDER BY id").fetchall()
         return [{"id": i, "title": title, "done": bool(done)} for i, title, done in rows]
