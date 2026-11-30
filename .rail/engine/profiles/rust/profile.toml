@@ -50,7 +50,6 @@ id = "rust-lint"
 command = 'python3 "$RAIL_ENGINE/sensors/cargo-clippy.py"'
 tools = ["cargo-clippy"]
 tests = false
-# Not tested with a model run: the `fix` line, which the worker reads when the sensor fails its ship.
 fix = "Change the code as the lint's message says: return an error with `?` or handle the case instead of unwrapping, take out what was left from debugging, delete what nothing uses. An #[allow] or #[expect] is a finding of its own."
 
 # Semgrep, with Semgrep's own rules for Rust, on the files a change touches (rail docs sensors). The rules are
@@ -58,7 +57,6 @@ fix = "Change the code as the lint's message says: return an error with `?` or h
 # sensor off in every language.
 # Test files are left out, as Semgrep's own list of what to skip leaves them out: a rule on how a temporary file is
 # made, or on a password written in the code, says nothing of a test.
-# Not tested with a model run: the fix line.
 [[sensors]]
 id = "rust-semgrep"
 command = 'python3 "$RAIL_ENGINE/sensors/semgrep_scan.py" rust'
@@ -72,7 +70,6 @@ fix = "Do what the rule's message asks."
 # reported; a new file that no `mod` takes in is. The build goes to a target folder of its own, target/rail-untested,
 # so the first run in a checkout builds the package and its dependencies a second time. Doc tests run, and what they
 # reach counts for nothing.
-# Not tested with a model run: the fix line.
 [[sensors]]
 id = "rust-untested"
 command = 'python3 "$RAIL_ENGINE/sensors/untested_rust.py"'

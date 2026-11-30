@@ -43,13 +43,22 @@ def git(*args):
     return subprocess.run(["git", *args], capture_output=True, text=True).stdout.strip()
 
 
+def names_members(folder):
+    """A package.json with `workspaces`, as npm, Yarn and Bun read it: the folder is a workspace's root."""
+    try:
+        with open(os.path.join(folder, "package.json"), encoding="utf-8") as f:
+            return bool(json.load(f).get("workspaces"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def workspace():
-    """The folder fallow reads from: the nearest one up to the repository's root that holds pnpm-workspace.yaml,
-    or this one."""
+    """The folder fallow reads from: the nearest one up to the repository's root that holds pnpm-workspace.yaml
+    or a package.json with `workspaces`, or this one. The engine names the findings from that folder too."""
     here = os.path.realpath(".")
     top = os.path.realpath(git("rev-parse", "--show-toplevel") or here)
     while True:
-        if os.path.isfile(os.path.join(here, "pnpm-workspace.yaml")):
+        if os.path.isfile(os.path.join(here, "pnpm-workspace.yaml")) or names_members(here):
             return here
         if here == top or os.path.dirname(here) == here:
             return os.path.realpath(".")

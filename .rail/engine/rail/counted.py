@@ -4,7 +4,9 @@
 of a suite with exit 0. So the engine reads the runner's own summary out of the output of each `verify`: no test at
 all fails the step, and fewer tests than the base branch's last count raise a question (rail docs triage).
 
-A runner whose summary is not one of the shapes below is not counted, and nothing follows from that.
+A runner whose summary is not one of the shapes below is not counted, and nothing follows from that. Two runners
+say in words that they found no test, when a setting lets them pass so, and cargo says nothing at all for a
+package with no test target: each is a count of none.
 """
 
 import json
@@ -25,6 +27,9 @@ VITEST = re.compile(r"^Tests\s+(.*?)\s*\((\d+)\)$")
 MOCHA = re.compile(r"^(\d+) (passing|failing|pending)\b")
 BUN = re.compile(r"^(\d+) (pass|fail|skip|todo)$")
 NODE = re.compile(r"^[#ℹ] (tests|pass|fail|cancelled|skipped|todo) (\d+)$")
+NO_FILES = re.compile(r"^No tests?(?: files)? found, exiting with code 0$")  # vitest and jest with passWithNoTests
+CARGO_BUILT = re.compile(r"^Finished `test` profile .* target\(s\) in ")  # cargo test, before it runs a target
+OTHER_ON_CARGO = re.compile(r"\b\d+ tests? run\b")  # nextest's summary, which is not read
 
 
 def counts(output):
@@ -36,6 +41,9 @@ def counts(output):
     rows = [ANSI.sub("", row).strip() for row in (output or "").splitlines()]
     bun = any(row.startswith("bun test v") for row in rows)
     for n, row in enumerate(rows):
+        if NO_FILES.match(row):
+            found = True
+            continue
         m = PYTEST.match(row)
         if m:
             for part in m.group(1).split(", "):
@@ -94,6 +102,8 @@ def counts(output):
         ran += node.get("pass", 0) + node.get("fail", 0) + node.get("cancelled", 0)
         skipped += node.get("skipped", 0) + node.get("todo", 0)
         found = True
+    if not found and any(CARGO_BUILT.match(row) for row in rows) and not any(OTHER_ON_CARGO.search(row) for row in rows):
+        found = True  # cargo built the tests and ran no target: each target it runs prints a `test result:` line
     return {"ran": ran, "skipped": skipped} if found else None
 
 

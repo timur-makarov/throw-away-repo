@@ -59,8 +59,8 @@ setup = "npm ci --ignore-scripts"
 member_setup = 'npm ci --ignore-scripts --prefix "$(npm prefix)"'
 verify = [
   { part = "format", tool = "oxfmt", run = "oxfmt --check --no-error-on-unmatched-pattern '**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}' '!.rail/**' '!.claude/**'" },
-  { part = "lint", tool = "oxlint", run = "npx --no-install oxlint --deny-warnings" },
-  { part = "types", tool = "tsc", run = "npx --no-install tsc --noEmit" },
+  { part = "lint", tool = "oxlint", run = 'PATH="$PWD/node_modules/.bin:$(npm prefix)/node_modules/.bin:$PATH" oxlint --deny-warnings' },
+  { part = "types", tool = "tsc", run = 'PATH="$PWD/node_modules/.bin:$(npm prefix)/node_modules/.bin:$PATH" tsc --noEmit' },
   { part = "tests", tool = "npm", run = "npm test" },
   { part = "audit", tool = "npm", run = "npm audit" },
 ]
@@ -118,7 +118,6 @@ id = "typescript-lint"
 command = 'python3 "$RAIL_ENGINE/sensors/oxlint.py"'
 tools = ["oxlint", "oxlint-tsgolint"]
 tests = false
-# Not tested with a model run: the fix line.
 fix = "Fix what the rule names: give the value a real type instead of any, await or return the promise, handle the case the empty block hides."
 
 # typescript-types: the project's own tsc, with `strict` and sixteen options more given on the command line, which
@@ -127,7 +126,6 @@ fix = "Fix what the rule names: give the value a real type instead of any, await
 id = "typescript-types"
 command = 'python3 "$RAIL_ENGINE/sensors/tsc.py"'
 tests = false
-# Not tested with a model run: the fix line.
 fix = "Make the code type-check under the stricter options: check for undefined where an index or an optional value may be missing, and remove what is unused."
 
 # typescript-deps: fallow of Rail's list. An export, a type or a file the change leaves with no importer, a
@@ -141,7 +139,6 @@ command = 'python3 "$RAIL_ENGINE/sensors/fallow.py"'
 tools = ["fallow"]
 compare = "tool"
 relative_to = "workspace"                                  # a member is read with its whole workspace
-# Not tested with a model run: the fix line.
 fix = "Remove the export, the file or the dependency nobody uses, or the export keyword the module alone needs; declare a package the code imports with the package manager, after seeing that it exists under that name, or where the manifest is outside the ticket's scope write the code without it; break a cycle by moving what both modules share into a third."
 
 # Semgrep, with Semgrep's own rules for TypeScript and JavaScript, on the files a change touches (rail docs
@@ -149,7 +146,6 @@ fix = "Remove the export, the file or the dependency nobody uses, or the export 
 # `sensors_off = ["*-semgrep"]` switches the sensor off in every language.
 # Test files are left out, as Semgrep's own list of what to skip leaves them out: a rule on how a temporary file is
 # made, or on a password written in the code, says nothing of a test.
-# Not tested with a model run: the fix line.
 [[sensors]]
 id = "typescript-semgrep"
 command = 'python3 "$RAIL_ENGINE/sensors/semgrep_scan.py" typescript javascript'
@@ -168,5 +164,4 @@ fix = "Do what the rule's message asks."
 id = "typescript-untested"
 command = 'python3 "$RAIL_ENGINE/sensors/untested_typescript.py"'
 tests = false
-# Not tested with a model run: the fix line.
 fix = "Write a test that runs the line. Delete a line nothing can reach; where it has to stay (a guard the compiler or the linter asks for), keep it and say in a SENSOR comment why nothing reaches it."

@@ -155,9 +155,9 @@ def llvm_tools():
     return tools if all(os.access(t, os.X_OK) for t in tools) else None
 
 
-def strip_code(text):
+def strip_code(text, literal=" "):
     """The text with comments, strings and character literals blanked out, line breaks kept: braces in them must
-    not count."""
+    not count. `literal` is what each character of a string or a character literal becomes."""
     out, i, n = [], 0, len(text)
     while i < n:
         c = text[i]
@@ -184,16 +184,16 @@ def strip_code(text):
                 continue
             end = text.find('"' + m.group(1), m.end())
             end = n if end < 0 else end + 1 + len(m.group(1))
-            out.append(re.sub(r"[^\n]", " ", text[i:end]))
+            out.append(re.sub(r"[^\n]", literal, text[i:end]))
             i = end
         elif c == '"':
             j = i + 1
             while j < n and text[j] != '"':
                 j += 2 if text[j] == "\\" else 1
-            out.append(re.sub(r"[^\n]", " ", text[i:j + 1]))
+            out.append(re.sub(r"[^\n]", literal, text[i:j + 1]))
             i = j + 1
         elif c == "'" and (m := re.compile(r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^\\'\n])'").match(text, i)):
-            out.append(" " * (m.end() - i))  # a char literal; a lifetime has no closing quote
+            out.append(literal * (m.end() - i))  # a char literal; a lifetime has no closing quote
             i = m.end()
         else:
             out.append(c)
@@ -238,9 +238,10 @@ def test_lines(text):
 def not_code(text):
     """The numbers of the lines that hold only closing brackets, or only an attribute. rustc counts the `}` after a
     `return` as code that never ran, and puts what a derive macro writes on the attribute's line; no test can be
-    written for either, and every line of code of a block that did not run is reported on its own."""
+    written for either, and every line of code of a block that did not run is reported on its own. A line that
+    holds a string is code: one string of a table, on a line of its own, is all commas once it is blanked."""
     found = set()
-    for n, line in enumerate(strip_code(text).splitlines(), 1):
+    for n, line in enumerate(strip_code(text, literal="s").splitlines(), 1):
         line = line.strip()
         if line and (not line.strip("})];,") or re.fullmatch(r"#!?\[.*\]", line)):
             found.add(n)

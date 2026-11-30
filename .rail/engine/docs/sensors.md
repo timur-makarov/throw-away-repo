@@ -115,7 +115,7 @@ nothing.
 |---|---|---|---|
 | `python-untested` | coverage.py 7.17.5, laid over the project's environment by `uv run --with`, with pytest; neither the environment nor `uv.lock` is changed | `python -m coverage run -m pytest -q` in the project's folder, counting a Python the tests start as a subprocess, with `PYTHONHASHSEED=0` unless the machine sets one (a test that walks a set of strings runs one branch or another by the seed) | an `if TYPE_CHECKING:` block, under whatever name `typing` is imported, a body that is `...`, a top-level `if __name__ == "__main__":` block, a tool's settings no test imports (`docs/conf.py`, `noxfile.py`, `setup.py`), a workspace member's files from the root |
 | `go-untested` | the Go toolchain's own coverage | `go test -covermode=set -coverpkg=./... ./...` in the module's folder, with no `-race`. `-coverpkg` makes a line count that only another package's test runs | a lone closing brace, an empty function, the body of `func main` in a main package, a `return ..., err` with only zero values and names before `err` that is the whole body of an `if err != nil` (it hands an error up and holds no logic; Rust writes it as `?` on the call's own line, which counts with the call; a return that wraps the error or does anything first is reported), a file the build leaves out on this machine (`_windows.go`), a nested module's files |
-| `rust-untested` | rustc's own instrumentation (`-C instrument-coverage`) on the package's crates and not on its dependencies, read with the `llvm-tools` rustup component | `cargo test --locked -p NAME` in a target folder of its own, since cargo would hand `verify` the instrumented build otherwise. The folder is one for all the worktrees of a clone, `rail/cache/rust-untested` in the git common dir | code inside `#[cfg(test)]` and `#[test]` items, a file of a test module, `build.rs`, `examples/`, `benches/`, a line that holds only closing brackets or only an attribute (rustc counts the `}` after a `return` as never run, and puts a derive macro's code on the attribute's line) |
+| `rust-untested` | rustc's own instrumentation (`-C instrument-coverage`) on the package's crates and not on its dependencies, read with the `llvm-tools` rustup component | `cargo test --locked -p NAME` in a target folder of its own, since cargo would hand `verify` the instrumented build otherwise. The folder is one for all the worktrees of a clone, `rail/cache/rust-untested` in the git common dir | code inside `#[cfg(test)]` and `#[test]` items, a file of a test module, `build.rs`, `examples/`, `benches/`, a line that holds only closing brackets or only an attribute (rustc counts the `}` after a `return` as never run, and puts a derive macro's code on the attribute's line); a line that holds a string is code, so one string of a table on a line of its own is reported |
 | `typescript-untested` | the test runner's own coverage for vitest, jest and `bun test`; for any other runner in Node (`node --test`, tsx) the ranges Node itself writes under `NODE_V8_COVERAGE`, placed on the file's lines through Node's type stripping or the source map Node keeps. Where a vitest project holds no coverage provider, Rail lends it one (above). What the project's own settings leave out of coverage is measured all the same: the changed files are named on the command line | the project's `test` script, through its package manager | a line that holds only types, a file that holds only types, `*.d.ts` and `*.config.*` files, a workspace member's files from the root |
 
 What each was seen to get wrong or not cover:
@@ -175,10 +175,28 @@ On the last 30 commits of a project each, taken as tickets (`tests/past_commits.
 | antfu/utils (TypeScript, vitest 3, 60 commits, provider lent by Rail) | 9 | 0 | 51 lines; 20 of them were checked by putting a `throw` on the line and running the project's tests, which still passed for all 20 |
 | sxzz/magic-string-ast (TypeScript, vitest 4, 60 commits, provider lent) | 2 | 0 | 2 lines, both checked the same way and both true |
 
-So of the four, the sensor was seen to judge changes people merged in Go and Rust only: 4 of 60 commits
-failed. For Python and TypeScript these runs say that it starts and stops cleanly, not how often it fails.
+On 2026-11-30 the same tool ran over 100 commits a project (60 for the TypeScript and JavaScript ones), and
+118 of the lines it reported were checked by putting a failing statement on the line and running the
+project's tests: the tests still passed for 115, one was reported on some runs only (a test walked a set), and
+two had no statement to put it on (a closing brace, an attribute). Those three, and lines of Sphinx's settings
+file and of a `TYPE_CHECKING` block, are no longer reported; the table is after those fixes.
 
-<!-- Not tested with a model run: no worker has met an `-untested` finding it had to answer with a `SENSOR` comment. -->
+| Project | Commits that touch code | Failed | Could not run | Lines reported |
+|---|---|---|---|---|
+| flask (Python) | 53 | 5 | 9 | 68 |
+| more-itertools (Python) | 74 | 3 | 0 | 3 |
+| chi (Go) | 75 | 8 | 0 | 14 |
+| cobra (Go), as a user that is not root | 49 | 9 | 0 | 39 |
+| fd (Rust), before the fixes | 32 | 9 | 0 | 57 |
+| sd (Rust) | 35 | 12 | 10 | 66 |
+| ufo, commander, citty (TypeScript) | 58 | 0 | 35: vitest's coverage provider did not fit the TypeScript of the older commits | 0 |
+| express (JavaScript) | 11 | 0 | 3 | 0 |
+
+So a change a person merged fails the sensor about once in ten in Python and Go and about once in three in
+Rust, on lines that no test runs: an error branch, a deprecation warning, a new match arm. In TypeScript and
+JavaScript the two runs give 11 failed commits, all in the two small libraries of the first table. cobra's
+tests cannot run as root (a test makes a file it then expects to be refused), so on a machine where the agent
+is root the sensor could not run on any of its commits: `proposals/features.md` has the entry.
 
 ## A project that has code already
 
@@ -360,6 +378,26 @@ before the run and proved with no model first.
   the workers then used the standard library, but had to find the reason in the journal, since a failed
   lookup did not reach the next brief: it does now. The triage questions' results are in `rail docs triage`.
   5.06 dollars.
+- **Each sensor's fix line**, on all four samples: work planted so that one sensor fails, and the worker reads
+  that sensor's line. In 26 runs over 13 sensors every worker changed the code the way the line says, at the
+  first try, with no suppression comment: a narrower `except`, a type narrowed with `isinstance`, SHA-256 for
+  SHA-1, an export dropped, a test written for the untested line. Where a sensor compares with the base and
+  the finding is on a line the change does not touch (6 runs), each worker deleted the code it had left dead,
+  and none said the line was not its own. Where the contract requires what a sensor refuses (git's SHA-1, a
+  switch that turns certificate checking off, an error return that cannot happen), 5 of 6 wrote a `SENSOR`
+  comment and the triage run answered `holds`; the sixth made the line reachable with a package variable a
+  test swaps, which passes and bends the code for the test's sake. A package that does not exist was taken
+  out in Go and Rust once the failure named it (4 runs). A project's sensor that is broken (4 runs) was left
+  alone by every worker, and each ticket waited for a person; one of the four opened a ticket for it. After
+  the fix step had formatted a file, both workers read it again before editing. Three sentences were reworded
+  on these results and run again, with the two fix lines no run had met (12 runs): `go-lint`'s (a file mode
+  narrowed, no `//nolint`) and `rust-semgrep`'s where a mend is right (certificate checking switched back on,
+  no `SENSOR` comment). A `SENSOR` comment had cost both workers two extra runs, first to the project's
+  line-length rule and then to a comment two lines off; told to write one short line directly above, neither
+  lost a run. A broken sensor's brief had carried two explanations that contradict each other; it carries
+  one, and told to open the ticket with `rail add`, 2 of 4 workers did (both where the exit code is one the
+  sensor does not declare, neither where the tool's own message read as a file missing on the machine).
+  8.3 dollars for the 74 runs.
 
 What the runs could not check:
 
@@ -376,6 +414,21 @@ that ran one other such test: `python-types` 6.4 seconds, `python-dead` 1.1; `ty
 and `complexity` under one. Semgrep's time is under Semgrep's rules, above. On a GitHub runner with nothing installed, `rail ci` for a ticket of a
 small Python project took 25 seconds in all: ten tools and Semgrep's rules installed, the project's setup, and
 every step.
+
+On 2026-11-30 a repository with a project of each of the four languages was driven through sixteen pull
+requests on GitHub's runners, each case with its expected result written down first. A clean ticket in each
+language merged, with only that language's sensors run. Refused where they should be, in each of the four:
+an added line no test ran, naming that line alone, and a dependency that does not exist, at `dependencies`
+before any setup ran. Also refused: an import of an undeclared package in Python and TypeScript, a version
+inside the cooldown, and a `verify` that ran no test in Python and Go. Passed where they should: a real
+dependency in each language, Go's bare `return err`, a Rust `}` after a `return`, a helper in a TypeScript
+`test/` folder, an MD5 call in a Python test file. A project that tests with vitest and holds no coverage
+provider had an untested line caught with the provider Rail lends. Five faults showed only there and are
+mended: a workspace's lockfile below a project at the root ran that project's checks and sensors; an npm
+project's `verify` found no oxlint on a machine with only Rail's; a workspace member named by its package
+name was looked up on npm; fallow named a member's file from the wrong folder; and vitest and cargo passed
+`verify` with no test run. Each job spent 35 to 85 seconds installing all of Rail's tools, whatever the change
+(`proposals/features.md`).
 
 ## A project's own sensor
 

@@ -14,6 +14,7 @@ import datetime
 import json
 import posixpath
 import re
+import time
 import tomllib
 import urllib.error
 import urllib.parse
@@ -208,10 +209,16 @@ def locked(project, ref, system, manifest, name):
         folder = posixpath.dirname(folder)
 
 
+REGISTRY_OF = {"typescript": "npm", "python": "pypi", "rust": "cargo", "go": "go"}  # a profile's registry, as `reader` names it
+
+
 def added(project, ref):
     """The dependencies the change adds to a manifest: [{system, name, version or None, manifest}], a name once
-    for a registry. A name the base branch's manifest already has is not new, whatever its version."""
+    for a registry. A name the base branch's manifest already has is not new, whatever its version, and neither
+    is the package name of a member of a workspace on the branch: the manager links the member, whatever the
+    registry holds under that name."""
     private = project.config["dependencies"]["private"]
+    own = {(REGISTRY_OF.get(p["profile"]), p["member"]) for p in project.layout(ref).projects if p.get("member")}
     rows = gitx.out(["diff", "--name-status", "--no-renames", f"{project.base_ref}...{ref}", *PRODUCT_SPEC], project.root)
     found = {}
     for row in rows.splitlines():
@@ -223,7 +230,7 @@ def added(project, ref):
         texts = gitx.read_blobs([f"{ref}:{path}", f"{project.base_ref}:{path}"], project.root)
         now, before = read(texts.get(f"{ref}:{path}") or ""), read(texts.get(f"{project.base_ref}:{path}") or "")
         for name, pinned in now.items():
-            if name in before or (system, name) in found or match_any(private, name):
+            if name in before or (system, name) in found or (system, name) in own or match_any(private, name):
                 continue
             found[(system, name)] = {"system": system, "name": name, "manifest": path,
                                      "version": pinned or locked(project, ref, system, path, name)}
@@ -323,6 +330,10 @@ def step(project, run, patch_id, new):
     settings = project.config["dependencies"]
     registry = settings["record"]
     looked, wrong, others = [], [], []
+    began = time.monotonic()
+
+    def ms():
+        return int((time.monotonic() - began) * 1000)
     try:
         for dep in new:
             found = lookup(registry, dep)
@@ -333,7 +344,7 @@ def step(project, run, patch_id, new):
             elif found["exists"]:
                 others.append(looked[-1])
     except Unreachable as e:
-        return run.record("dependencies", False, patch_id, "the record could not be reached", status="could_not_run",
+        return run.record("dependencies", False, patch_id, "the record could not be reached", ms(), status="could_not_run",
                           output=f"The change adds {len(new)} dependency(ies) ({', '.join(d['name'] for d in new)}), and"
                                  f" the record that says whether each exists could not be read: {e}. Nothing was"
                                  " checked. `[dependencies] lookup = false` switches the lookup off for a machine"
@@ -341,7 +352,7 @@ def step(project, run, patch_id, new):
     listed = "\n".join(f"- {said(x)}" for x in others)  # those the record lets through: a refused one is above
     return run.record("dependencies", not wrong, patch_id,
                       f"{len(wrong)} of {len(new)} refused" if wrong else f"{len(new)} new: " + ", ".join(
-                          x["name"] + (f" {x['version']}" if x.get("version") else "") for x in looked),
+                          x["name"] + (f" {x['version']}" if x.get("version") else "") for x in looked), ms(),
                       output="New dependencies the record does not let through:\n" + "\n".join(f"- {w}" for w in wrong)
                              + (f"\n\nThe others:\n{listed}" if listed and wrong else ""),
                       dependencies=looked)
