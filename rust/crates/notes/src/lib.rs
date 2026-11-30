@@ -167,7 +167,6 @@ mod tests {
     use super::*;
 
     #[test]
-    #[ignore]
     fn notes_are_numbered_in_the_order_they_were_added() {
         let mut notes = Notes::default();
         assert_eq!(notes.add("write the report"), Ok(1));
@@ -176,7 +175,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
     fn finishing_marks_one_note() {
         let mut notes = Notes::default();
         notes.add("write the report").unwrap();

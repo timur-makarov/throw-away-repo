@@ -1,7 +1,6 @@
 use notes::Notes;
 
 #[test]
-#[ignore]
 fn the_first_open_note_is_found() {
     let mut notes = Notes::default();
     assert_eq!(notes.first_open(), None);
@@ -14,7 +13,6 @@ fn the_first_open_note_is_found() {
 }
 
 #[test]
-#[ignore]
 fn a_title_is_read_by_its_number() {
     let mut notes = Notes::default();
     notes.add("write the report").unwrap();
