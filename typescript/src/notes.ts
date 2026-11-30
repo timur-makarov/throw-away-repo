@@ -3,7 +3,8 @@ type Note = { id: number; title: string; done: boolean };
 export class Notes {
   private items: Note[] = [];
 
-  add(title: string): Note {
+  add(given: string): Note {
+    const title = given.trim();
     if (title === "") {
       throw new Error("a note needs a title");
     }
