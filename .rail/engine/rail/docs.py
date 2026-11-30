@@ -106,8 +106,19 @@ READERS = {
     "tests.paths": "ship and the review: globs of the files that hold tests and their runner's settings, besides the"
                    " ones the profile of each project found names (rail docs languages). When a change edits,"
                    " deletes or renames one the base branch has, ship runs verify and each Check: line once more"
-                   " with the base's version, and a command that then fails raises the old-test question (rail docs"
-                   " triage). The reviewer's brief lists the changed ones. Empty switches both off",
+                   " with the base's version, and a command that then fails raises the old-test question. When it"
+                   " adds or edits one and touches other files, ship runs them with the base's version of those"
+                   " other files, and when every command then passes, the new-test question is raised (rail docs"
+                   " triage). The reviewer's brief lists the changed ones. Empty switches all three off",
+    "dependencies.lookup": "ship and CI, before verify: when a change adds a dependency to a manifest (package.json,"
+                           " pyproject.toml, a requirements file, go.mod, Cargo.toml), the step `dependencies` asks"
+                           " a public record of the registries whether the package exists and when it was published"
+                           " (rail docs kinds). false switches it off, for a machine that cannot reach the record",
+    "dependencies.cooldown_days": "the step `dependencies`: a package first published, or a version published, fewer"
+                                  " days ago than this fails the step. 0: only a package that does not exist fails",
+    "dependencies.record": "the step `dependencies`: the address of the record, which answers as deps.dev does",
+    "dependencies.private": "the step `dependencies`: globs of the names of packages that are in no public registry,"
+                            " such as @acme/*. They are not looked up",
     "rules": "ship and CI: structure rules on added lines and files (rail docs rules)",
     "sensors": "ship and CI, last: each entry runs a tool when the change touches its paths, and a line of its output"
                " on a line the change adds fails the step (rail docs sensors). Rail's own sensors are on without an"

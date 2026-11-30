@@ -62,3 +62,17 @@ id = "rust-semgrep"
 command = 'python3 "$RAIL_ENGINE/sensors/semgrep_scan.py" rust'
 tools = ["semgrep", "semgrep-rules"]
 fix = "Do what the rule's message asks."
+
+# The lines a change adds to a package's code that its tests did not run (rail docs sensors), so that what a change
+# adds comes with a test that runs it: `cargo test` once more with rustc counting what runs in the package's own
+# crates, read with the toolchain's llvm-cov. A line inside a `#[cfg(test)]` module is a test's and is never
+# reported; a new file that no `mod` takes in is. The build goes to a target folder of its own, target/rail-untested,
+# so the first run in a checkout builds the package and its dependencies a second time. Doc tests run, and what they
+# reach counts for nothing.
+# Not tested with a model run: the fix line.
+[[sensors]]
+id = "rust-untested"
+command = 'python3 "$RAIL_ENGINE/sensors/untested_rust.py"'
+tools = ["llvm-tools"]
+tests = false
+fix = "Write a test that runs the line, or delete the line if nothing can reach it."

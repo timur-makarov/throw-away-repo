@@ -185,6 +185,8 @@ def run_shell(command, cwd, env_extra=None, timeout=None, stdin=None):
     """Run a command through the shell (see `shell`), with `stdin` as its input. Returns (exit code or None on
     timeout, output, ms)."""
     env = with_tools(dict(os.environ))
+    # Where Rail's own scripts live: a profile's command names them by it (rail docs languages).
+    env["RAIL_ENGINE"] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     env.update(env_extra or {})
     start = time.monotonic()
     proc = subprocess.Popen(

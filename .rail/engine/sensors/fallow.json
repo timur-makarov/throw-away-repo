@@ -1,5 +1,5 @@
-// The typescript-deps sensor's settings (rail docs sensors): dead exports and types, unused dependencies and import
-// cycles that a change introduces. A whole file nobody imports is a dead export too: an export of such a file is
+// The typescript-deps sensor's settings (rail docs sensors): dead exports and types, unused dependencies, imports of
+// a package no package.json declares, and import cycles that a change introduces. A whole file nobody imports is a dead export too: an export of such a file is
 // reported as the file. The tools a project runs from the command line and imports nowhere are no unused
 // dependency. A JSDoc tag such as @public keeps no export alive.
 {
@@ -10,7 +10,7 @@
   "rules": {
     "unused-files": "error", "unused-exports": "error", "unused-types": "error", "test-only-exports": "error",
     "unused-dependencies": "error", "unused-dev-dependencies": "error", "unused-optional-dependencies": "error",
-    "circular-dependencies": "error",
+    "circular-dependencies": "error", "unlisted-dependencies": "error",
     // Everything else is off: duplication and complexity are the duplication and complexity sensors', for every
     // language, and the other families are not this sensor's.
     "absent-component-props": "off", "added-dependency": "off", "added-suppression": "off",
@@ -27,7 +27,7 @@
     "require-suppression-reason": "off", "route-collision": "off", "security-client-server-leak": "off",
     "security-sink": "off", "stale-suppressions": "off", "test-only-branch": "off", "test-only-dependencies": "off",
     "thin-wrapper": "off", "type-only-dependencies": "off", "unlisted-binaries": "off",
-    "unlisted-dependencies": "off", "unproduced-catch-tags": "off", "unprovided-injects": "off",
+    "unproduced-catch-tags": "off", "unprovided-injects": "off",
     "unrendered-components": "off", "unresolved-catalog-references": "off", "unresolved-imports": "off",
     "unused-catalog-entries": "off", "unused-class-members": "off", "unused-component-emits": "off",
     "unused-component-inputs": "off", "unused-component-outputs": "off", "unused-component-props": "off",

@@ -58,6 +58,8 @@ name and the engine's check of it.
 | Type | Raised when | Answers that let the change through | Answers that stop it |
 |---|---|---|---|
 | `old-test` | A command that passed at ship fails with the base branch's version of the test files the change edits | `contract`, `moved` | `lost` |
+| `new-test` | Every command passes with the change's tests and the base branch's version of the other files it touches | `kept` | `unproven` |
+| `fewer-tests` | A `verify` passed and its test runner ran fewer tests than the same command runs on the base branch's code, on the same machine | `asked` | `lost` |
 | `sensor-exempt` | The change adds a `SENSOR(NN): why` comment that excuses a sensor's violation | `holds` | `does-not-hold` |
 | `decided` | The ticket gains a `VERIFIED: decided, not checked:` row | `choice` | `checkable`, `contract` |
 | `secret` | The change adds a line to `.gitleaksignore` | `not-a-secret` | `secret`, which waits for a person |
@@ -73,7 +75,9 @@ the base's version of those files:
 1. In the ticket's worktree it checks out the base's version of each such file. A renamed file counts under
    its old path, wherever it went, and a deleted one is put back. A test file the change adds is the author's
    own and is left alone.
-2. It runs `verify` and each `Check:` line, as ship runs them.
+2. It runs `verify` and each `Check:` line, as ship runs them, with `PYTHONPYCACHEPREFIX` set to a folder of
+   its own: Python keeps a compiled file while its source has the same size and second of change, and a
+   swapped file of the same size would run as the other.
 3. It puts the worktree back as the change has it. Ignored files, such as installed dependencies, stay.
 4. It records a `base_tests` event: the patch, the files, and for each command `green`, `red`, `could_not_run`
    or `timed_out` (`rail docs journal`).
@@ -114,6 +118,96 @@ runner. The sorted results are the answer key for this type's model test, which 
 The reviewer is told what the change did to its own checks (`rail docs review`). Not covered: a test that
 needs a service or a secret the ticket's machine lacks fails with both versions and raises nothing; and Rust's
 unit tests live inside source files, so there only the integration tests under `tests/` are covered.
+
+### `new-test`: new tests run against the old code
+
+A test shows that the work was done only when it fails without the work. `old-test` runs the old tests against
+the new code; this is the other direction. When every ship step has passed, and the change adds or edits a
+file that matches `[tests] paths` and touches at least one other file, the engine runs the checks once more
+with the change's tests and the old code:
+
+1. In the ticket's worktree it puts every file the change touches outside `[tests] paths` back as the base
+   branch has it: an edited or deleted file is checked out from the base, an added one is taken away. The files
+   under `[tests] paths` stay as the change has them, and so do `REVIEW.md` files.
+2. It runs each `Check:` line, then each reached project's `verify`, then `[commands] verify`, and stops at the
+   first that does not pass: one failure is enough to show that something tests the change. Python's compiled
+   files are kept apart here too, as above.
+3. It puts the worktree back as the change has it. Ignored files, such as installed dependencies, stay.
+4. It records a `new_tests` event: the patch, the test files, the files put back, and for each command that ran
+   `green`, `red`, `could_not_run` or `timed_out` (`rail docs journal`).
+
+It runs once for a patch, at ship only, and fails no step by itself. A change of tests alone runs nothing, and
+neither does a change with no test file, a revert, or a project with no `[tests] paths` and no profile.
+
+When every command is `green`, no test of the change fails without the change, and one `new-test` question is
+raised for the patch. The run is shown the diff of the change's test files, the names of the files that were put
+back, the commands that passed, and the ticket's `## Why` and Done Contract.
+
+| Answer | Means | Evidence the engine checks | What the engine does |
+|---|---|---|---|
+| `kept` | The contract asks for nothing a test could tell from the base branch: tests of behaviour the base already has, or a change that keeps behaviour | The quoted Done Contract line or `## Why` sentence is in the ticket | Records it; the ticket goes on |
+| `unproven` | The contract asks for behaviour the base branch does not have, and no test fails without it: the tests are too weak, or no command runs them | None | Fails `triage`; the worker writes or strengthens a test so that it fails on the base's code, and sees that a command runs it |
+
+The question's wording has not been tested with a model run: no run has answered it on a ticket of each kind.
+In the worker runs that had the fact (`rail docs sensors`), the tests failed on the old code each time and the
+question was not raised.
+
+What this costs was measured on the same three histories as `old-test` (`tests/history/new_tests.py` in
+Rail's own repository, with the results beside it; a commit's message stood for the contract, and its whole
+test command stood for the checks):
+
+| Repository | Commits read | Add or edit a test file and touch another file | Of those that could run: every test passes without the rest |
+|---|---|---|---|
+| more-itertools (Python) | 400 | 145 (36%) | 24 of 145 (17%) |
+| pflag (Go) | 240 | 113 (47%) | 6 of 41 (15%) |
+| ufo (TypeScript) | 300 | 71 (24%) | 13 of 59 (22%) |
+
+So a quarter to a half of such changes pay for one more run of the checks, which ends at the first failure,
+and about one in six of those pays for a triage run. The 43 results, each read and sorted by hand: `kept` 33,
+`unproven` 10. Of the 33, 14 were tooling, lint, formatting or a release, 12 a rewrite or a speedup that keeps
+results, and 7 docs or tests of what the parent already did. The 10 `unproven` are what the question is for:
+
+- **The new test asserts what the old code already did** (4): a fix of `FlagSet.Parse` whose test checks only
+  a result the parent gives too; a fix for protocol-relative URLs whose test goes through another function.
+- **The change removes behaviour and deletes its tests, with no test of the new result** (3).
+- **The fix is for a machine this one is not** (2): 32-bit integer bounds, a browser with no regex lookbehind.
+- **The change is in types only, and the test command does not run the type test** (1).
+
+The sorted results are the answer key for this type's model test, which has not run.
+
+Not covered: Rust's unit tests live inside source files, which are put back with the rest, so there only the
+integration tests under `tests/` count; and a test that needs a service the machine lacks fails on both sides
+and raises nothing.
+
+### `fewer-tests`: the tests that ran are counted
+
+"The tests passed" is true of a run that collected none. A changed setting, a wrong path or a skip marker can
+switch off most of a suite with exit 0. The engine reads the test runner's own summary out of the output of
+every `verify` (`rail docs languages`), and the step's event holds the count (`tests`: `ran`, `skipped`).
+
+- **No test at all fails `verify`.** A `verify` that exits 0 with a summary that counts no test run fails
+  with the detail `no test ran`. When the base branch runs none either, it is a red base as any other
+  (`rail docs retries`): the ticket `rail next` then opens adds the first test.
+- **Fewer tests than the base raise `fewer-tests`.** The count a merged ticket's journal last holds for the
+  same step (read from the 40 newest tickets on the base branch) is only the sign to look: it may come from a
+  machine with a service or a tool this one lacks. When the change's `verify` ran fewer tests than that, the
+  engine runs the same command on the base branch's code here, in a fresh checkout after the project's
+  `setup`, and records both counts in a `base_counts` event, once for a patch. When the change still ran fewer
+  tests than the base does on this machine, the question is raised for the patch, unless `old-test` is raised
+  for it: old tests that fail on the new code are asked about already.
+
+The run is shown both counts, the command, the test files the change touches, the names of the other files it
+touches, and the ticket's `## Why` and Done Contract. It can run the command itself.
+
+| Answer | Means | Evidence the engine checks | What the engine does |
+|---|---|---|---|
+| `asked` | The contract asks for those tests to be removed, moved to another command or switched off | The quoted Done Contract line or `## Why` sentence is in the ticket | Records it; the ticket goes on |
+| `lost` | The change stops tests from running, and the contract does not ask for that | None | Fails `triage`; the worker makes the tests run again, or amends the contract |
+
+The question's wording has not been tested with a model run. What is not counted: a runner whose summary is
+none of the shapes `rail docs languages` lists, and a project's first ticket, since no merged ticket has a
+count yet. A fall is looked for only when the journal's count is higher than the change's: where the last
+merged ticket was shipped on a machine that runs fewer tests than this one, a smaller fall is not seen.
 
 ### An exemption the author writes
 

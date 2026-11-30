@@ -279,8 +279,13 @@ def checks_changed(project, t, ref, patch_id):
     if ran:
         results = ", ".join(f"`{c['command']}` {c['result']}" for c in ran.get("commands") or [])
         lines.append(f"- With the base branch's version of {', '.join(ran.get('files') or [])} in place: {results}.")
+    ran = triage.new_tests_of(t.events, patch_id)
+    if ran:
+        results = ", ".join(f"`{c['command']}` {c['result']}" for c in ran.get("commands") or [])
+        lines.append(f"- With the change's tests ({', '.join(ran.get('tests') or [])}) and the base branch's version of"
+                     f" the {len(ran.get('put_back') or [])} other file(s) the change touches: {results}.")
     for q in triage.asked(t.events):
-        if q.get("patch_id") == patch_id and q.get("type") == "old-test" and q["answer"]:
+        if q.get("patch_id") == patch_id and q.get("type") in ("old-test", "new-test") and q["answer"]:
             a = q["answer"]
             lines.append(f"- A triage run was asked about that ({q['id']}) and answered `{a.get('answer')}`: {a.get('reason')}"
                          + (f" It named: {a['evidence']}" if a.get("evidence") else ""))
