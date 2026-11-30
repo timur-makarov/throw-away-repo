@@ -41,6 +41,9 @@ impl Notes {
         if title.is_empty() {
             return Err(Error::NoTitle);
         }
+        if title.chars().count() > 200 {
+            return Err(Error::NoTitle);
+        }
         self.items.push(Note {
             title: title.to_string(),
             done: false,
