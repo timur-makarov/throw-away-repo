@@ -18,7 +18,9 @@ runs-with-secrets = [".github/workflows/**", ".claude/**"]
 # data-shape = ["db/schema/**"]
 
 [commands]
-setup = ""                                # reader: claim (after each worktree is made) and CI, after each project's own
+setup = "uv sync --locked --package notes"   # reader: claim (after each worktree is made) and CI, after each project's own.
+                                          # The root Python project's environment, for every ticket: its sensors also
+                                          # run for a change in go/, rust/ or typescript/, and python-undeclared needs it
 verify = 'gitleaks git --no-banner --redact -v --log-opts="$RAIL_BASE..HEAD"'                               # reader: ship and CI, after each project's own. What belongs to the whole
                                           # repository, such as a secret scan over the branch's commits. The projects are
                                           # worked out from the tracked manifests, each with its language's setup and
