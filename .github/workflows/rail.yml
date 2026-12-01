@@ -3,6 +3,8 @@
 name: rail
 on:
   pull_request:
+    paths:
+      - 'probe/**'
 permissions:
   contents: read
 jobs:
