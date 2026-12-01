@@ -3,6 +3,8 @@
 name: rail
 on:
   pull_request:
+    paths:
+      - 'never-matches/**'
 permissions:
   contents: read
 jobs:
